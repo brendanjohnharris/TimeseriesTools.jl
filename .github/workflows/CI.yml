@@ -30,7 +30,7 @@ jobs:
           - macOS-latest
           - windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # Omit `arch` so setup-julia uses each runner's native architecture: x64 on
       # Ubuntu/Windows, aarch64 on the Apple Silicon macOS runners.
       - uses: julia-actions/setup-julia@v3
