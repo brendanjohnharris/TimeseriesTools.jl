@@ -42,9 +42,10 @@ function findpeaks(
     proms = set(vals, proms)
     widths = set(vals, [l .. r for (l, r) in zip(leftedge, rightedge)])
     if !isnothing(N)
-        ps = sortperm(proms; rev = true)
-        vals = vals[ps[1:N]]
-        widths = widths[ps[1:N]]
+        ps = first(sortperm(proms; rev = true), N) # fewer than N if there are fewer peaks
+        vals = vals[ps]
+        proms = proms[ps]
+        widths = widths[ps]
     end
     return vals, proms, widths
 end
@@ -59,7 +60,7 @@ function findpeaks(x::DimensionalData.AbstractDimArray, args...; dims = 1, kwarg
             ),
         ],
     ]
-    P = findpeaks.(eachslice(x; dims = _dims); kwargs...)
+    P = findpeaks.(eachslice(x; dims = _dims), args...; kwargs...)
     return [getindex.(P, i) for i in 1:3] # vals, proms, widths
 end
 
@@ -116,8 +117,9 @@ _default_lags(x::AbstractMatrix) = range(1, size(x, 1) - Int(size(x, 1) ÷ 2), s
     madev(x, lags = 1:(length(x) ÷ 2); p = 1)
 
 Mean absolute deviation of `x` at each of `lags`: the `p`-norm of `x[k+1:n] - x[1:n-k]`, divided by
-the number of pairs. For a `RegularTimeseries` the lags are given in time units and the result is
-returned as a `Timeseries` indexed by lag.
+the number of pairs. For a `RegularTimeseries` the lags are given in time units (by default, the
+same lags multiplied by the sampling period) and the result is returned as a `Timeseries` indexed by
+lag.
 
 Unlike the mean-squared displacement this is finite for heavy-tailed processes, since it does not
 rely on a variance: for a Lévy process with `α < 2` the MSD diverges while `madev` does not. Lags
@@ -143,11 +145,11 @@ function madev(x::AbstractVector, lags = _default_lags(x); p = 1)
     return result
 end
 
-function madev(x::UnivariateRegular, _lags = _default_lags(x); kwargs...)
+function madev(x::UnivariateRegular, _lags = _default_lags(x) .* samplingperiod(x); kwargs...)
     lags = round.(Int, _lags ./ samplingperiod(x))
     return Timeseries(madev(parent(x), lags; kwargs...), _lags)
 end
-function madev(x::MultivariateRegular, _lags = _default_lags(x); kwargs...)
+function madev(x::MultivariateRegular, _lags = _default_lags(x) .* samplingperiod(x); kwargs...)
     lags = round.(Int, _lags ./ samplingperiod(x))
     d = dims(x)[2:end]
     m = mapslices(x -> madev(x, lags; kwargs...), parent(x); dims = 1)

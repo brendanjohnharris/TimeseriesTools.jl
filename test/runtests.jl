@@ -8,6 +8,11 @@ using TestItemRunner
     Aqua.test_all(TimeseriesTools)
 end
 
+@testitem "Doctests" begin
+    using Documenter
+    doctest(TimeseriesTools; manual = false)
+end
+
 @testitem "Dates" tags = [:fast] begin
     using Dates, Unitful
     x = 1:100
@@ -107,4 +112,34 @@ end
     @test occursin("using DSP", hint(downsample, (1, 2)))
     @test occursin("using DataInterpolations", hint(upsample, (1, 2)))
     @test occursin("using DataInterpolations", hint(TimeseriesTools.interpolate, (1,)))
+end
+
+@testitem "Known values" begin
+    using DSP, Unitful, Statistics
+
+    # No spikes coincide, and the value cannot depend on where time starts
+    a, b = [-10.0, -5, 0, 5], [-9.0, -4, 1, 6]
+    @test sttc(a, b; Δt = 0.025) ≈ sttc(a .+ 20, b .+ 20; Δt = 0.025) ≈ -0.2 / 15.05
+
+    ts = 0:0.05:50
+    x = Timeseries(sin.(ts) .+ 0.3 .* sin.(10 .* ts), ts)
+    X = Timeseries(hcat(parent(x), 2 .* parent(x)), ts, Var(1:2))
+    @test length.(findpeaks(X, 40)[1]) == [7, 7] # 80 with the default window
+    pks, proms, widths = findpeaks(x; N = 2)
+    @test length(pks) == length(proms) == length(widths) == 2
+    @test collect(proms) == sort(collect(findpeaks(x)[2]); rev = true)[1:2]
+    @test length(findpeaks(x, 40; N = 1000)[1]) == 7
+
+    # Two spikes 1 s apart: |1 + exp(2πif)|² / 4
+    S = parent(energyspectrum(spiketrain([0.0, 1.0]), 0:0.25:0.75; method = :schild))
+    @test vec(S ./ S[1]) ≈ [1, 0.5, 0, 0.5] atol = 1.0e-12
+
+    for u in (1, u"s")
+        m = madev(Timeseries(collect(1.0:10.0), (0.5:0.5:5.0) * u)) # a ramp: the lag in samples
+        @test collect(lookup(m, 1)) ≈ (0.5:0.5:2.5) * u
+        @test collect(m) ≈ 1:5
+
+        f = instantaneousfreq(Timeseries(sin.(2π .* 5 .* (0.001:0.001:2)), (0.001:0.001:2) * u))
+        @test median(f) ≈ 5 / u rtol = 1.0e-6
+    end
 end

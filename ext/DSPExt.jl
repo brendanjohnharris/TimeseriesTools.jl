@@ -17,8 +17,7 @@ analyticamplitude(x) = x |> hilbert .|> abs
 function instantaneousfreq(x)
     y = analyticphase(x)
     unwrap!(y)
-    centralderiv!(y)
-    return y ./ (2π)
+    return centralderiv(y) ./ (2π) # Out-of-place, since a unitful time step changes the eltype
 end
 
 ## Bandpass filters

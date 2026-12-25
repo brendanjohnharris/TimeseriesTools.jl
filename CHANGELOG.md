@@ -3,6 +3,21 @@
 All notable changes to TimeseriesTools.jl.
 
 
+## v0.9.1 (2026-12-25)
+
+Fixed:
+
+- `sttc` measured the window of the first spike from time 0, giving a wrong coefficient for any train whose first spike comes before `Δt`, including every train that starts at a negative time.
+- `findpeaks(X, w)` ignored the window `w` for arrays of more than one dimension.
+- `findpeaks(x; N)` returned the prominences of all peaks rather than of the `N` most prominent, and threw a `BoundsError` if there were fewer than `N` peaks.
+- `powerspectrum(x::SpikeTrain; method = :schild)` returned the periodogram squared; it is now proportional to the periodogram.
+- `spikefft` shifted the spike-time vector it was given in place.
+- `madev` used 1, 2, 3, ... time units as its default lags, whatever the sampling period: lags longer than the series gave 0, and lags between samples were rounded. On a unitful time axis, the default lags threw an error. They are now multiples of the sampling period.
+- `instantaneousfreq` threw a `DimensionError` on a unitful time axis.
+- `gammarenewal(x::SpikeTrain, α, θ)` threw a `MethodError`; it now returns a train with as many spikes as `x`.
+- `ComplexityMeasuresExt` defined an `allprobabilities_and_outcomes` method that called an undefined `decompose`; removed, since ComplexityMeasures accepts these arrays directly.
+
+
 ## v0.9.0 (2026-09-20)
 
 Breaking:

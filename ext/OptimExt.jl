@@ -6,7 +6,8 @@ using StatsAPI
 using StatsBase
 using ComponentArrays
 import TimeseriesTools: mapple, fit_mapple, MAPPLE, UnivariateSpectrum, Log10𝑓,
-    frequency_check, mapple_sort, _safelog10, logweights, _held, _logdata, _weights
+    frequency_check, mapple_sort, _safelog10, logweights, _held, _logdata, _weights,
+    freelabels, mapple_residuals
 using LinearAlgebra
 
 # Rebuild a full parameter vector from the free coordinates `x`, splicing them into `base` at
@@ -138,7 +139,7 @@ removed from the vector Optim searches and spliced back in to evaluate the objec
 them differentiated on every evaluation (ForwardDiff's cost scales with the free-parameter count),
 carried through every line search, and starting a hair from a barrier wall whose gradient distorts
 both the convergence test and Fminbox's automatic `μ0` for every other parameter. The last
-component's `log_f_stop` is held automatically (see [`_held`](@ref)); an explicit `fix` on it wins.
+component's `log_f_stop` is held automatically (see `_held`); an explicit `fix` on it wins.
 
 Extra `kwargs` go to `Optim.Options`.
 """

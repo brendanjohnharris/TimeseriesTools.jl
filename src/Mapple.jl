@@ -192,7 +192,7 @@ end
 
 """
 Flat-index => value for every parameter a fit holds rather than searches: the caller's `fix`, plus
-the last component's `log_f_stop` (and, for a single component, the inert `transition_width`). That knot is never windowed (see [`mapple!`](@ref)), so it bounds
+the last component's `log_f_stop` (and, for a single component, the inert `transition_width`). That knot is never windowed (see `mapple!`), so it bounds
 nothing and has exactly zero loss-gradient; left in the optimisation it is still boxed, and
 Fminbox's log-barrier drifts it through its box for no gain (1.25 decades on a two-component fit)
 and towards its neighbour, where a crossing reorders the components and the model changes
@@ -201,7 +201,7 @@ components, `n` entries) and makes `breakpoints(m)[end]` report where the fit en
 on the same parameter wins, so the automatic pin is a default rather than a constraint.
 
 Lives here rather than in `OptimExt` because which parameters are structurally held is a property of
-the model, and [`_bic`](@ref) has to know them to count degrees of freedom.
+the model, and `_bic` has to know them to count degrees of freedom.
 """
 function _held(log_f, params, fix)
     labs = labels(params)

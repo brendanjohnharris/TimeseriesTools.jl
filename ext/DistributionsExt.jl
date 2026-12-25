@@ -30,10 +30,6 @@ function gammarenewal(N, args...; kwargs...)
     gammarenewal!(spikes, args...; kwargs...)
     return spiketrain(spikes)
 end
-function gammarenewal(spikes::SpikeTrain, args...; kwargs...)
-    t = collect(times(spikes))
-    gammarenewal!(t, args...; kwargs...)
-    return SpikeTrain(t)
-end
+gammarenewal(x::SpikeTrain, args...; kwargs...) = gammarenewal(count(x), args...; kwargs...)
 
 end # module

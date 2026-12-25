@@ -53,14 +53,14 @@ To install TimeseriesTools.jl, simply run the following command in your Julia RE
 Here's a quick example to get you started:
 
 ```julia
-using TimeseriesTools, CairoMakie, Unitful
+using TimeseriesTools, TimeseriesMakie, CairoMakie, Unitful
 
 # Generate some quick brown noise
 t = 0.005:0.005:1e5
 x = colorednoise(t*u"s")*u"V" # ::AbstractTimeseries
 plot(x[1:10000])
 S = powerspectrum(x, 0.001)
-p = plot(S)
+plotspectrum(S)
 ```
 
 ![Example Time-series Plot](docs/plots/timeseries_dark.png#gh-dark-mode-only)

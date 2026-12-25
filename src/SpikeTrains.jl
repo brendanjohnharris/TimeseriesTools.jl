@@ -64,7 +64,7 @@ function sttc(a, b; Δt = 0.025)
     end
 
     Ta = 0
-    ext = 0
+    ext = first(a) - Δt # so that the first window is a full one
     for _a in a
         Ta += min(_a + Δt - ext, 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
         ext = _a + Δt
@@ -72,7 +72,7 @@ function sttc(a, b; Δt = 0.025)
     end
     Ta = Ta / (last(a) - first(a) + 2 * Δt)
     Tb = 0
-    ext = 0
+    ext = first(b) - Δt
     for _b in b
         Tb += min(_b + Δt - ext, 2 * Δt)
         ext = _b + Δt
@@ -312,7 +312,7 @@ Generate a spike train with inter-spike intervals drawn from a Gamma process.
 Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 
 # Arguments
-- `N`: Number of spikes to generate.
+- `N`: Number of spikes to generate, or a [`SpikeTrain`](@ref) with that many spikes.
 - `α`: Shape parameter of the gamma distribution (equivalent to the mean ISI divided by the
  Fano factor).
 - `θ`: Scale parameter of the gamma distribution (equivalent to the Fano factor).

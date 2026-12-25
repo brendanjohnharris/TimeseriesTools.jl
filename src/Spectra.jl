@@ -97,13 +97,19 @@ If the input time series is a [`UnitfulTimeseries`](@ref), the frequency will al
 Moreover if the elements of `x` are unitful, so are the elements of the spectrum.
 
 # Examples
-```@example 1
+```jldoctest
 julia> using TimeseriesTools
+
 julia> t = range(0.0, stop=1.0, length=1000);
+
 julia> x = sin.(2 * π * 5 * t);
-julia> ts = RegularTimeseries(x, t);
+
+julia> ts = Timeseries(x, t);
+
 julia> S = _energyspectrum(ts);
+
 julia> S isa MultivariateSpectrum
+true
 ```
 """
 function _energyspectrum(x::MultivariateTimeseries, args...; kwargs...)
@@ -195,13 +201,22 @@ function spikefft(t::AbstractVector, ::Val{:schild})
     # AN EFFICIENT METHOD FOR THE FOURIER TRANSFORM OF A NEURONAL  SPIKE  TRAIN
     # Schild 1982
     @debug "Calculating spike FFT using :schild method"
-    t .-= minimum(t)
+    t = t .- minimum(t)
     T = maximum(t)
     return f -> (sum(cos.(2π * f .* t))^2 + sum(sin.(2π * f .* t))^2) / T
 end
 
 spikefft(fs, t::AbstractVector, method) = spikefft(t, method).(fs)
 
+"""
+    spikefft(fs, t::SpikeTrain, method = :schild)
+    spikefft(fs, t::AbstractVector, ::Val{:schild})
+
+Periodogram of a spike train at the frequencies `fs`: `|∑ₖ exp(-2πi f tₖ)|² / T` over the spike
+times `tₖ`, where `T` is the time from the first spike to the last. Computed directly from the
+spike times rather than from a binned signal (Schild, 1982). Returns a [`Spectrum`](@ref) for a
+`SpikeTrain`, or a vector for a vector of spike times.
+"""
 function spikefft(fs, t::SpikeTrain, method = :schild)
     isempty(findfirst(t)) && error("Spike train contains no spikes")
     F = spikefft(times(t[t]), Val(method))
@@ -228,7 +243,7 @@ function _energyspectrum(
         S̄ = abs.(rfft(ρ))
         @assert length(S̄) == nfft
     else
-        S̄ = abs.(spikefft(frange, x[x], method)) .^ 2
+        S̄ = abs.(spikefft(frange, x[x], method)) # already a power
     end
 
     # Normalize the energy spectrum to obey Parseval's theorem
