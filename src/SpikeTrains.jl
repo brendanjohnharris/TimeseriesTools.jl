@@ -12,7 +12,7 @@ npi(σ) = normal(sqrt(2) * σ) # The integral of the product of two gaussians wi
 
 Convolve a spike train with `kernel`, returning a function `f(x)` that evaluates the smoothed
 spike density at time `x` (the sum of `kernel` centred on each spike). The second form builds the
-kernel from a single parameter `p` (e.g. `convolve(t, σ)` for a Gaussian of width `σ`). A positive
+kernel from a single parameter `p` (e.g. `TimeseriesTools.convolve(t, σ)` for a Gaussian of width `σ`). A positive
 `range` restricts each evaluation to spikes within `range` of `x`, which is faster when the kernel
 decays quickly.
 """
@@ -62,6 +62,7 @@ function sttc(a, b; Δt = 0.025)
     if isempty(a) || isempty(b)
         return 0.0
     end
+    a, b = 1.0 .* a, 1.0 .* b # Smaller types could round or overflow
 
     Ta = tiledfraction(a, Δt)
     Tb = tiledfraction(b, Δt)
@@ -119,7 +120,8 @@ function sttc(
         sttc(x, y; kwargs...)
     end
 end
-function sttc(a::AbstractVector{<:AbstractVector}; kwargs...)
+function sttc(a::AbstractVector{<:AbstractVector}; τ = 0.0, kwargs...)
+    τ == 0.0 || return sttc(a, a; τ, kwargs...) # Not symmetric
     T = typeof(sttc(first(a), first(a); kwargs...))
     C = ones(T, length(a), length(a))
     @inbounds Threads.@threads for i in 1:length(a)
@@ -247,7 +249,8 @@ function stoic(
         stoic(x, y; kwargs...)
     end
 end
-function stoic(a::AbstractVector{<:AbstractVector}; kwargs...)
+function stoic(a::AbstractVector{<:AbstractVector}; τ = 0.0, kwargs...)
+    τ == 0.0 || return stoic(a, a; τ, kwargs...) # Not symmetric
     T = typeof(stoic(first(a), first(a); kwargs...))
     C = ones(T, length(a), length(a))
     @inbounds Threads.@threads for i in 1:length(a)
@@ -313,9 +316,9 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 
 # Arguments
 - `N`: Number of spikes to generate, or a [`SpikeTrain`](@ref) with that many spikes.
-- `α`: Shape parameter of the gamma distribution (equivalent to the mean ISI divided by the
- Fano factor).
-- `θ`: Scale parameter of the gamma distribution (equivalent to the Fano factor).
+- `α`: Shape parameter of the gamma distribution (the mean ISI divided by `θ`).
+- `θ`: Scale parameter of the gamma distribution (the variance of the ISIs divided by their
+ mean).
 - `t0`: The initial time of the spike train, prior to the first sampled spike. Defaults to a
  random value drawn from a normal distribution with mean of 0 and standard deviation equal
  to the mean inter-spike interval.

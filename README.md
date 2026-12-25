@@ -20,7 +20,7 @@ TimeseriesTools.jl is a package for analyzing and visualizing time-series data i
 ![Example Shadow Plot](docs/plots/shadows.png#gh-light-mode-only)
 
 > [!Warning]
-> The latest releases (v0.8, v0.9) come with major breaking changes. Please be aware that `TimeSeries(t, x)` should now be written as `Timeseries(x, t)`.
+> Versions 0.8 and 0.9 came with major breaking changes. Please be aware that `TimeSeries(t, x)` should now be written as `Timeseries(x, t)`.
 > Most package methods have been distributed across multiple sub-packages, listed below.
 > 1. Core package functionality moved to a minimal-dependency package [TimeseriesBase.jl](https://www.github.com/brendanjohnharris/TimeseriesBase.jl)
 > 2. Plotting utilities have been moved to [TimeseriesMakie.jl](https://www.github.com/brendanjohnharris/TimeseriesMakie.jl), with recipes updated for the latest breaking Makie version

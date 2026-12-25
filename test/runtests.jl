@@ -120,13 +120,18 @@ end
     # No spikes coincide, and the value cannot depend on where time starts
     a, b = [-10.0, -5, 0, 5], [-9.0, -4, 1, 6]
     @test sttc(a, b; Δt = 0.025) ≈ sttc(a .+ 20, b .+ 20; Δt = 0.025) ≈ -0.2 / 15.05
-    @test sttc(Float32.(a .+ 1.0e6), Float32.(b .+ 1.0e6); Δt = 0.025f0) ≈ -0.2 / 15.05 rtol = 1.0e-6
+    c, d = [0, 10], [0.0625, 10.0625] # Float32 times are 0.0625 apart at 1e6
+    @test sttc(Float32.(c .+ 1.0e6), Float32.(d .+ 1.0e6); Δt = 0.04f0) ≈ sttc(c, d; Δt = 0.04) rtol = 1.0e-6
     @test sttc(a * u"s", b * u"s"; Δt = 25u"ms") ≈ -0.2 / 15.05
     @test sttc([0, 1], [0, 1]; Δt = 1) == sttc([5.0], [5.0]) == 1 # windows that cover all of the time
     @test sttc([0, 10], [1, 11]; Δt = 1) == sttc(UInt[1, 11], UInt[0, 10]; Δt = 1) == 1 # exactly Δt apart
     x, y = (Timeseries(in.(0:0.25:5, Ref(s)), 0:0.25:5) for s in ([1, 2.5, 4], [1, 3]))
     @test sttc(x, y) == sttc([1, 2.5, 4], [1, 3]) # `false` entries are not spikes
     @test stoic(x, y) == stoic([1, 2.5, 4], [1, 3])
+    for f in (sttc, stoic)
+        @test f([x, y]; τ = 1) == f([x, y], [x, y]; τ = 1)
+    end
+    @test all(iszero, powerspectrum(Timeseries(falses(3), 1:3), 0:0.25:0.75))
 
     ts = 0:0.05:50
     x = Timeseries(sin.(ts) .+ 0.3 .* sin.(10 .* ts), ts)

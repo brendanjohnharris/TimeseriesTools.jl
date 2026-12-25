@@ -15,9 +15,10 @@ Fixed:
 - `sttc` measured the window of the first spike from time 0, which could give a wrong coefficient for a train whose first spike comes before `Δt`, for instance at a negative time.
 - `sttc` returned `NaN` if the windows of the spikes cover all of the time, as for two identical bursts (now 1), and counted spikes exactly `Δt` apart for only one of the two trains. It now accepts times with units.
 - `sttc`, `stoic`, and with them the default spectrum of a spike train, counted the `false` entries of a binned spike train as spikes.
+- `sttc(xs; τ)` and `stoic(xs; τ)` of several trains gave a symmetric matrix with ones on the diagonal, which only holds for `τ = 0`.
 - `findpeaks(X, w)` ignored the window `w` for arrays of more than one dimension.
 - `findpeaks(x; N)` returned the prominences of all peaks rather than of the `N` most prominent, and threw a `BoundsError` if there were fewer than `N` peaks.
-- `findpeaks(x; strict = false)` threw an `InexactError` if a `NaN` lies beside a peak.
+- `findpeaks(x; strict = false)` threw an `InexactError` if a `NaN` interrupts the flank of a peak.
 - `powerspectrum(x::SpikeTrain, frange; method = :schild)` returned the periodogram squared; it is now proportional to the periodogram.
 - `spikefft` shifted the spike-time vector it was given in place.
 - `madev` used 1, 2, 3, ... time units as its default lags, whatever the sampling period: lags longer than the series gave 0, and lags between samples were rounded. On a unitful time axis, the default lags threw an error. They are now multiples of the sampling period.

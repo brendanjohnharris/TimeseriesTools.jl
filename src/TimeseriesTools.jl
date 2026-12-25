@@ -121,7 +121,7 @@ time x frequency x variable array. Data held on a GPU stays there.
 """
 function waveletspectrogram end
 """
-    msdist(x, lags = 0:(length(x) - 1))
+    msdist(x, lags = 0:(size(x, 1) - 1))
 
 Mean-squared displacement of `x` over `lags`, computed by FFT. Provided by
 `AutocorrelationsExt` (loaded with `using Autocorrelations`). `lags` are counted in samples; for a

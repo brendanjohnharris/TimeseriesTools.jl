@@ -232,6 +232,7 @@ function _energyspectrum(
     nfft = length(frange)
 
     u = unit(eltype(x)) * unit(eltype(t))
+    n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1); kwargs...) # No spikes, no energy
 
     if method isa Function
         # Find the autocovariance function and take the Fourier transform

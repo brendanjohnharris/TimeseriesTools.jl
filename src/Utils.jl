@@ -114,7 +114,7 @@ _default_lags(x::AbstractVector) = range(1, length(x) - Int(length(x) ÷ 2), ste
 _default_lags(x::AbstractMatrix) = range(1, size(x, 1) - Int(size(x, 1) ÷ 2), step = 1)
 
 """
-    madev(x, lags = 1:cld(length(x), 2); p = 1)
+    madev(x, lags = 1:cld(size(x, 1), 2); p = 1)
 
 Mean absolute deviation of `x` at each of `lags`: the `p`-norm of `x[k+1:n] - x[1:n-k]`, divided by
 the number of pairs. For a `RegularTimeseries` the lags are given in time units (by default, the
