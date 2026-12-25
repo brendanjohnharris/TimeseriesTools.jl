@@ -133,6 +133,14 @@ end
         @test f([x, y]; τ = 1) == f([x, y], [x, y]; τ = 1)
     end
     @test all(iszero, powerspectrum(Timeseries(falses(3), 1:3), 0:0.25:0.75))
+    @test sttc([2.0], [2.0]; Δt = 0) == 1
+    @test_throws ArgumentError sttc([1, 2], [1, 2]; Δt = -0.1)
+    a, b = [1, 2, 50], [1, 20, 50]
+    for T in (UInt, UInt8) # differences and their squares could wrap around
+        @test stoic(T.(a), T.(b); σ = 2) ≈ stoic(a, b; σ = 2)
+    end
+    @test stoic(a * u"s", b * u"s"; σ = 2000u"ms") ≈ stoic(a, b; σ = 2)
+    @test stoic([a, b]; σ = 2, normalize = false) ≈ stoic([a, b], [a, b]; σ = 2, normalize = false)
 
     ts = 0:0.05:50
     x = Timeseries(sin.(ts) .+ 0.3 .* sin.(10 .* ts), ts)
@@ -143,8 +151,14 @@ end
     @test collect(proms) == sort(collect(findpeaks(x)[2]); rev = true)[1:2]
     @test length(findpeaks(x, 40; N = 1000)[1]) == 7
     flat, gap = Timeseries([0.0, 1, 1, 1, 0], 1:5), Timeseries([0.0, 2, 1.8, NaN, 0], 1:5)
-    @test only.(findpeaks(flat; strict = false)) == (1, 1, 2 .. 4)
+    @test only.(findpeaks(flat)) == only.(findpeaks(flat; strict = false)) == (1, 1, 2 .. 4)
     @test only.(findpeaks(gap; strict = false)) == (2, 2, 2 .. 3)
+    @test isempty(findpeaks(gap)[1])
+    @test findpeaks(Timeseries([0.0, 2, NaN, 0, 1, 0], 1:6); strict = false)[1] == [2, 1]
+    falling = ToolsArray([0.0, 2, 4, 2, 0], 𝑡(5:-1:1))
+    @test only(findpeaks(falling)[3]) == 2 .. 4
+    @test maskpeaks(falling) == [0, 1, 1, 1, 0]
+    @test findpeaks(X; dims = (1,)) == findpeaks(X; dims = 𝑡) == findpeaks(X)
 
     x = Timeseries(randn(2001), (0:2000)u"ms")
     @test powerspectrum(x, 1u"Hz") == powerspectrum(x, 0.001u"ms^-1")
@@ -168,4 +182,20 @@ end
     @test madev(UInt8[4, 2, 0]) == [2, 4]
     @test madev(Timeseries([1, 2, 3]u"V", 1:3), [1, 5]) == [1, 0]u"V"
     @test_throws ArgumentError madev([1.0, 2.0, 3.0], [-1])
+    @test_throws ArgumentError madev(Timeseries([1.0, 2, 4], 1:3), [1.0, 0.8])
+    @test_throws ArgumentError madev(Timeseries(rand(3, 2), 1:3, Var(1:2)), [1.0, 0.8])
+end
+
+@testitem "Peak windows and widths" begin
+    x = Timeseries([0.0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0], 1:11)
+    @test only.(findpeaks(x, 4; minprom = 0.5)) == (2, 2, 5 .. 7)
+    x[6] = 0 # Two equal peaks within the window
+    @test times(first(findpeaks(x, 4))) == [5]
+    y = Timeseries(Int8[-100, 100, 100, 100, -100], 1:5)
+    @test only(findpeaks(y; minprom = 60)[2]) === 200.0
+    z = Timeseries([prevfloat(1.0), 1.0, 1.0, 1.0, prevfloat(1.0)], 1:5)
+    @test maskpeaks(z) == [0, 1, 1, 1, 0]
+    @test only(findpeaks(Timeseries([0.0, Inf, 0.0], 1:3); strict = false)[3]) == 1 .. 3
+    a = Timeseries([0.0, 2.0, 0.0, 1.0, 0.0], 1:5)
+    @test findpeaks(a; strict = false, minprom = step)[1] == [2.0, 1.0]
 end

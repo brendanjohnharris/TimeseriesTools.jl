@@ -81,6 +81,8 @@ Fit an interpolant to `x` along `dims` and evaluate it at `t_new`.
 - a `Number` (sampling period); the new grid runs from the first sample with step
   `t_new`, up to but not exceeding the last sample.
 
+Points or a period with another unit are converted to the unit of the lookup of `x`.
+
 `interp` is any `DataInterpolations.AbstractInterpolation` subtype; `args...` and
 `kwargs...` are forwarded to its constructor (e.g. `extrapolation`,
 `cache_parameters`, BSpline degree, etc.).
@@ -90,11 +92,11 @@ function resample(
     )
     d_old = DimensionalData.dims(x, dims)
     target = if t_new isa DimensionalData.Dimension
-        t_new
+        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), parent(lookup(t_new))))
     elseif t_new isa Number
         rebuild(d_old, TimeseriesTools._regular_grid(lookup(d_old), t_new))
     else
-        rebuild(d_old, t_new)
+        rebuild(d_old, TimeseriesTools._inunit(lookup(d_old), t_new))
     end
 
     u = unit(eltype(x))

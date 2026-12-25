@@ -95,6 +95,37 @@ end
     @test median(ustrip.(f[100:(end - 100)])) ≈ 10 rtol = 1.0e-3
 end
 
+@testitem "DSPExt: filters convert units" begin
+    using DSP, Unitful
+    ts = 0:0.001:4
+    x = randn(length(ts))
+    x, X = Timeseries(x, ts), Timeseries(x, ts * u"s")
+    opts = (; designmethod = DSP.Butterworth(2))
+    @test bandpass(X, (3.0u"Hz", 0.008u"kHz"); opts...) ≈ bandpass(X, [3, 8]u"Hz"; opts...)
+    @test bandpass(X, 3u"Hz" .. 8u"Hz"; opts...) ≈ bandpass(X, [3, 8]u"Hz"; opts...)
+    for (f, pass) in ((bandpass, [3, 8]), (highpass, 50), (lowpass, 50))
+        @test parent(f(reverse(X), pass * u"Hz")) ≈ parent(f(reverse(x), pass))
+        @test parent(f(X, pass * u"Hz")) ≈ parent(f(X, pass / 1000 * u"kHz")) ≈ parent(f(x, pass))
+    end
+end
+
+@testitem "BootstrapExt" begin
+    using Bootstrap, Statistics, Unitful
+    x = rand(1:9, 100, 2)
+    μ, ci = bootstrapmean(x; dims = 1)
+    @test μ ≈ vec(mean(x; dims = 1))
+    @test all(ci.lower .< μ .< ci.upper)
+    @test isnan(bootstrapmean([1, 2, NaN]).average) # too few values
+    @test isnan(bootstrapmean([1, 2, NaN]).confint.lower)
+    for v in (Int[], [1, 2, missing, 3, 4], [1.0, 2, 3, 4, Inf])
+        @test isnan(bootstrapmean(v).average)
+    end
+    @test all(isnan, bootstrapmean(zeros(Int, 0, 2)).average)
+    v = bootstrapmean([1 2; 3 4; 5 6]u"V").average
+    @test all(isnan, v) && unit(eltype(v)) == u"V"
+    @test bootstrapmean(reshape(1:20, 10, 2); dims = (1, 2)).average ≈ 10.5
+end
+
 @testitem "ContinuousWaveletsExt" begin
     import TimeseriesTools: Timeseries
     using ContinuousWavelets, CUDA, BenchmarkTools
@@ -284,4 +315,12 @@ end
     short = [Timeseries(sin.(2 .* ts .+ randn()), ts) for _ in 1:3]
     @test phasestitch(short) isa AbstractVector
     @test_throws ArgumentError phasestitch(segs; trim = 0.5)
+
+    # A skipped segment does not count: the third one continues the first
+    P = [Timeseries(collect(r), 0:0.1:(0.1 * (length(r) - 1))) for r in (-2:0.1:1, -3:0.1:-2, -3:0.1:3)]
+    y = @test_logs (:warn, r"No matching phases") phasestitch(P, P; trim = 0)
+    @test maximum(abs, diff(parent(y))) < 0.15
+    Q = (P[1], P[2], P[2], P[3])
+    z = @test_logs (:warn, r"No matching phases") (:warn, r"No matching phases") phasestitch(Q, Q; trim = 0)
+    @test z == y
 end

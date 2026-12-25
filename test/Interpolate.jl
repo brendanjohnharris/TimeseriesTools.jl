@@ -152,6 +152,14 @@ end
     yd_u = @test_nowarn resample(xu, td_u)
     @test lookup(yd_u, 𝑡) == lookup(td_u)
     @test ustripall(yd_u) ≈ sin.(ustrip.(lookup(yd_u, 𝑡))) atol = 1.0e-3
+
+    # * Targets in another unit
+    @test parent(resample(xu, Any[500u"ms", 1u"s"])) ≈ parent(yd_u)[2:3]
+    for target in (500u"ms", (0:500:8000)u"ms", 𝑡((0:500:8000)u"ms"))
+        ym = resample(xu, target)
+        @test ym isa RegularTimeseries
+        @test ym[1:17] ≈ yd_u
+    end
 end
 
 @testitem "Imputation" begin
@@ -392,6 +400,11 @@ end
     @test_throws ArgumentError TimeseriesTools.interpolate(
         X, (LinearInterpolationDimension, BSplineInterpolationDimension)
     )
+
+    # * Targets in another unit
+    Xu = Timeseries([i + 10j for i in 0.0:5.0, j in 0.0:4.0], (0:5)u"ms", Dim{:depth}((0:4)u"mm"))
+    Yu = resample(Xu, ([0.001, 0.002]u"s", Dim{:depth}([0.003]u"m")), LinearInterpolationDimension)
+    @test parent(Yu) ≈ [31; 32;;]
 end
 
 @testitem "Downsampling keeps metadata" begin

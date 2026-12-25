@@ -28,7 +28,7 @@ function bandpass(
     ) where {A <: Real, B <: Real}
     # Normalize to Nyquist upfront so we don't depend on DSP's `Bandpass(...; fs)`
     # kwarg, which was removed in DSP 0.8.
-    Wn = 2 .* pass ./ fs
+    Wn = 2 .* pass ./ abs(fs)
     f = x -> DSP.filtfilt(digitalfilter(DSP.Bandpass(Wn...), designmethod), x)
     return mapslices(f, x; dims = 1)
 end
@@ -37,7 +37,7 @@ function bandpass(
         pass::AbstractVector{B};
         designmethod = DSP.Butterworth(4)
     ) where {A <: Quantity, B <: Quantity}
-    Wn = 2 .* ustripall.(pass) ./ ustripall(fs)
+    Wn = 2 .* uconvert.(NoUnits, pass ./ abs(fs))
     f = x -> DSP.filtfilt(
         digitalfilter(DSP.Bandpass(Wn...), designmethod),
         ustripall.(x)
@@ -63,10 +63,10 @@ function bandpass(x::RegularTimeseries, pass::AbstractVector; kwargs...)
     return bandpass(x, samplingrate(x), pass; kwargs...)
 end
 
-bandpass(x, pass::NTuple{2}) = bandpass(x, collect(pass))
-bandpass(x, fs, pass::NTuple{2}) = bandpass(x, fs, collect(pass))
-bandpass(x, pass::AbstractInterval) = bandpass(x, extrema(pass))
-bandpass(x, fs, pass::AbstractInterval) = bandpass(x, fs, extrema(pass))
+bandpass(x, pass::Tuple{Number, Number}; kwargs...) = bandpass(x, collect(promote(pass...)); kwargs...)
+bandpass(x, fs, pass::Tuple{Number, Number}; kwargs...) = bandpass(x, fs, collect(promote(pass...)); kwargs...)
+bandpass(x, pass::AbstractInterval; kwargs...) = bandpass(x, extrema(pass); kwargs...)
+bandpass(x, fs, pass::AbstractInterval; kwargs...) = bandpass(x, fs, extrema(pass); kwargs...)
 
 ## Other filters
 function highpass(
@@ -75,7 +75,7 @@ function highpass(
         designmethod = DSP.Butterworth(4)
     ) where {A <: Real, B <: Real}
     # Normalize to Nyquist upfront; DSP 0.8 removed the `; fs` kwarg on Highpass.
-    Wn = 2 * pass / fs
+    Wn = 2 * pass / abs(fs)
     return DSP.filtfilt(digitalfilter(DSP.Highpass(Wn), designmethod), x)
 end
 function highpass(
@@ -83,7 +83,7 @@ function highpass(
         pass::B;
         designmethod = DSP.Butterworth(4)
     ) where {A <: Quantity, B <: Quantity}
-    Wn = 2 * ustripall(pass) / ustripall(fs)
+    Wn = 2 * uconvert(NoUnits, pass / abs(fs))
     return DSP.filtfilt(
         digitalfilter(DSP.Highpass(Wn), designmethod),
         ustripall(x)
@@ -112,7 +112,7 @@ function lowpass(
         designmethod = DSP.Butterworth(4)
     ) where {A <: Real, B <: Real}
     # Normalize to Nyquist upfront; DSP 0.8 removed the `; fs` kwarg on Lowpass.
-    Wn = 2 * pass / fs
+    Wn = 2 * pass / abs(fs)
     return DSP.filtfilt(digitalfilter(DSP.Lowpass(Wn), designmethod), x)
 end
 function lowpass(
@@ -120,7 +120,7 @@ function lowpass(
         pass::B;
         designmethod = DSP.Butterworth(4)
     ) where {A <: Quantity, B <: Quantity}
-    Wn = 2 * ustripall(pass) / ustripall(fs)
+    Wn = 2 * uconvert(NoUnits, pass / abs(fs))
     return DSP.filtfilt(
         digitalfilter(DSP.Lowpass(Wn), designmethod),
         ustripall(x)
@@ -220,7 +220,8 @@ end
 """
     phasestitch(X::Union{Tuple, AbstractVector}, [P]; tol = 0.05, trim = 0.1)
 
-The `phasestitch` function stitches together multiple univariate time series by matching their phases, discarding a fraction `trim` of the initial and final samples to account for edge effects.
+Discard a fraction `trim` at each end, then match each segment to the last
+phase of the last retained segment. Warn and skip a segment if no phase matches.
 
 ## Arguments
 - `X`: A tuple or vector of univariate time series.
@@ -233,7 +234,7 @@ The `phasestitch` function stitches together multiple univariate time series by 
 """
 function TimeseriesTools.phasestitch(
         X::Union{
-            Tuple{<:UnivariateTimeseries},
+            Tuple{Vararg{UnivariateTimeseries}},
             AbstractVector{<:UnivariateTimeseries},
         },
         P = [hilbert(x) .|> angle for x in X]; tol = 0.05, trim = 0.1
@@ -256,9 +257,10 @@ function TimeseriesTools.phasestitch(
     # Seeding `aa` here also keeps the reduction below total: a run where nothing matches
     # would otherwise reduce over an empty collection and throw.
     isempty(a) || push!(aa, a[1])
+    last_kept = 1
     for i in collect(eachindex(a))[2:end]
         y = a[i]
-        xp = ap[i - 1]
+        xp = ap[last_kept]
         yp = ap[i]
 
         idxs = -tol .< (yp .- xp[end]) .< tol
@@ -269,6 +271,7 @@ function TimeseriesTools.phasestitch(
             @warn "No matching phases found. y is of length $(length(y)). The final phase of x is $(xp[end]). The extrema of phases in y is $(extrema(yp)). The smallest difference in phase is $(ss[ix]), at index $ix."
         else
             push!(aa, y[idx:end])
+            last_kept = i
         end
     end
     return reduce(stitch, aa)
@@ -276,10 +279,10 @@ end
 
 function phasestitch(
         X::Union{
-            Tuple{<:UnivariateTimeseries},
+            Tuple{Vararg{UnivariateTimeseries}},
             AbstractVector{<:UnivariateTimeseries},
         },
-        pass::Union{NTuple{2}, AbstractVector{<:Number}}; kwargs...
+        pass::Union{Tuple{Number, Number}, AbstractVector{<:Number}}; kwargs...
     )
     a = bandpass.(X, [pass])
     P = [hilbert(x) .|> angle for x in a] # Bandpass for phases only

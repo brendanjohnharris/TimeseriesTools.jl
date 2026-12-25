@@ -12,12 +12,14 @@ export spectrum, energyspectrum, powerspectrum, _energyspectrum, _powerspectrum,
 
 function _periodogram(
         x::AbstractVector, fs::Number,
-        f_min::Number = fs / min(length(x) ÷ 4, 1000); padding = 0,
+        f_min::Number = fs / clamp(size(x, 1) ÷ 4, 2, 1000); padding = 0,
         kwargs...
     )
     n = length(x)
+    n ≥ 2 || throw(ArgumentError("a periodogram needs at least two samples"))
     fs isa Quantity && f_min isa Quantity && (f_min = uconvert(unit(fs), f_min))
     validfreqs = rfftfreq(n, fs)
+    isfinite(f_min) || throw(ArgumentError("frequency spacing must be finite"))
     if iszero(f_min)
         f_min = validfreqs[2]
         nfft = floor(Int, n / 2) * 2
@@ -32,9 +34,9 @@ function _periodogram(
     isodd(padding) && (padding += 1)
     nfft = nfft - padding
     overlap = nfft ÷ 2
-    hann_window = 0.5 .- 0.5 .* cos.(2 * π * (0:(nfft - 1)) / (nfft - 1))
+    2 ≤ nfft ≤ n || throw(ArgumentError("invalid window length after padding"))
+    hann_window = nfft == 2 ? ones(2) : 0.5 .- 0.5 .* cos.(2 * π * (0:(nfft - 1)) / (nfft - 1))
     A = sum(hann_window .^ 2)
-    (nfft - overlap ≤ 0) && error("FFT padding is too high")
     n_segments = floor(Int, (n - nfft) / (nfft - overlap) + 1)
 
     # Get the type of the spectrum
@@ -68,26 +70,27 @@ function _periodogram(
 
     # Normalize the mean energy spectrum to obey Parseval's theorem
     meanS̄ = mean(S̄, dims = 2)
+    iszero(sum(meanS̄)) && return Spectrum(freqs, Dim{:window}(1:n_segments), S̄; kwargs...)
     S̄ = S̄ ./ ustripall((sum(meanS̄) - 0.5 .* meanS̄[1]) .* df) # Subtract the zero frequency component twice, so that it doesn't bias when we divide by a half
     S̄ = 0.5 * S̄ * ustripall(sum(x .^ 2) ./ fs) # Normalized to have total energy equal to energy of signal. Ala parseval. 0.5 because we only return the positive half of the spectrum.
     return Spectrum(freqs, Dim{:window}(1:n_segments), S̄; kwargs...)
 end
 
 """
-    _energyspectrum(x::RegularTimeseries, f_min=samplingrate(x)/min(length(x)÷4, 1000))
+    _energyspectrum(x::RegularTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000))
 
 Computes the energy spectrum of a regularly sampled time series `x` with an optional minimum frequency `f_min`.
 """
 function _energyspectrum(
         x::typeintersect(RegularTimeseries, UnivariateTimeseries),
-        f_min::Number = samplingrate(x) / min(length(x) ÷ 4, 1000);
+        f_min::Number = samplingrate(x) / clamp(size(x, 1) ÷ 4, 2, 1000);
         kwargs...
     )
     return _periodogram(x, samplingrate(x), f_min; kwargs...)
 end
 
 """
-    _energyspectrum(x::RegularTimeseries, f_min=0)
+    _energyspectrum(x::RegularTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000))
 
 Computes the energy spectrum of a time series using the fast Fourier transform.
 
@@ -122,11 +125,22 @@ function _energyspectrum(x::MultivariateTimeseries, args...; kwargs...)
 end
 
 """
-    energyspectrum(x::RegularTimeseries, f_min=0; kwargs...)
+    energyspectrum(x::RegularTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000); kwargs...)
+
+    energyspectrum(x::UnivariateSpikeTrain, frequencies; method = :gaussian)
 
 Computes the average energy spectrum of a regularly sampled time series `x`.
+At least two samples are required. Two-sample windows use equal weights.
 `f_min` determines the minimum frequency that will be resolved in the spectrum.
 See [`_energyspectrum`](@ref).
+
+For spikes, supply a range with finite nonzero spacing or a pair of spacing and
+upper frequency. The default multiplies the periodogram by the squared Fourier
+amplitude of a Gaussian of width 0.005 (5 ms for unitful times). A function
+computes the overlap with a shifted train on a sampled lag grid. Both require
+a range starting at zero. Use `method = :schild` for the unsmoothed periodogram
+on other grids. Normalization counts missing mirror frequencies and gives the
+number of spikes as integrated energy. A band of spectral zeros returns zeros.
 """
 function energyspectrum(x, args...; kwargs...)
     return dropdims(
@@ -136,21 +150,29 @@ function energyspectrum(x, args...; kwargs...)
 end
 
 """
-    _powerspectrum(x::AbstractTimeseries, f_min=samplingrate(x)/min(length(x)÷4, 1000); kwargs...)
+    _powerspectrum(x::AbstractTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000); kwargs...)
 
 Computes the power spectrum of a time series `x` in Welch periodogram windows.
-Note that the `_powerspectrum` is simply the [`_energyspectrum`](@ref) divided by the duration of each window.
+Note that the `_powerspectrum` is simply the [`_energyspectrum`](@ref) divided by the duration of `x`.
 See [`_energyspectrum`](@ref).
 """
 function _powerspectrum(x::AbstractTimeseries, args...; kwargs...)
     S̄ = _energyspectrum(x, args...; kwargs...)
+    if x isa SpikeTrain
+        t = times(x)
+        isempty(t) && return S̄ ./ oneunit(eltype(t))
+        return S̄ ./ abs(_spiketime(last(t)) - _spiketime(first(t)))
+    end
     return S̄ ./ duration(x)
 end
 
 """
-    powerspectrum(x::AbstractTimeseries, f_min=samplingrate(x)/min(length(x)÷4, 1000); kwargs...)
+    powerspectrum(x::AbstractTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000); kwargs...)
 
-Computes the average power spectrum of a time series `x` using the Welch periodogram method.
+    powerspectrum(x::UnivariateSpikeTrain, frequencies; kwargs...)
+
+Computes the average power spectrum using Welch windows. For spikes, divide
+[`energyspectrum`](@ref) by the elapsed time between the lookup endpoints.
 """
 function powerspectrum(x::AbstractTimeseries, args...; kwargs...)
     return dropdims(
@@ -202,59 +224,62 @@ function spikefft(t::AbstractVector, ::Val{:schild})
     # AN EFFICIENT METHOD FOR THE FOURIER TRANSFORM OF A NEURONAL  SPIKE  TRAIN
     # Schild 1982
     @debug "Calculating spike FFT using :schild method"
-    return f -> complex(sum(cos.(2π * f .* t)), -sum(sin.(2π * f .* t)))
+    return f -> sum(s -> cispi(uconvert(NoUnits, -2.0 * f * s)), t; init = 0.0im)
 end
 
 spikefft(fs, t::AbstractVector, method) = spikefft(t, method).(fs)
 
 """
-    spikefft(fs, t::SpikeTrain, method = :schild)
+    spikefft(fs, t::UnivariateSpikeTrain, method = :schild)
     spikefft(fs, t::AbstractVector, ::Val{:schild})
 
 Fourier transform of a spike train at the frequencies `fs`: the sum of `exp(-2πi f tₖ)` over
 spike times `tₖ`, computed directly from the spike times rather than from a binned signal
-(Schild, 1982). Returns a complex [`Spectrum`](@ref) for a `SpikeTrain`, or a vector for a
-vector of spike times. `abs2` of the result, divided by the duration, is the periodogram.
+(Schild, 1982). Returns a complex [`Spectrum`](@ref) for a univariate spike train, or a vector for a
+vector of spike times; for a single frequency, a complex number. `abs2` of the result, divided by the
+duration, is the periodogram.
 """
-function spikefft(fs, t::SpikeTrain, method = :schild)
+function spikefft(fs, t::UnivariateSpikeTrain, method = :schild)
     any(t) || error("Spike train contains no spikes")
     F = spikefft(times(t[t]), Val(method))
-    return Spectrum(fs, F.(fs))
+    return fs isa Number ? F(fs) : Spectrum(fs, F.(fs))
 end
 
 function _energyspectrum(
         x::SpikeTrain{T, 1} where {T}, frange::AbstractRange;
-        method = stoic(; σ = 0.005), kwargs...
+        method = :gaussian, kwargs...
     )
-    t = times(x[x])
+    t = spiketimes(x)
     n = length(t)
-    df = step(frange)
-    isodd(length(frange)) && (frange = frange[1:(end - 1)])
+    df = abs(step(frange))
     nfft = length(frange)
+    nfft > 0 && isfinite(df) && !iszero(df) || throw(ArgumentError("expected a nonempty range with finite nonzero spacing"))
+    method === :schild || iszero(first(frange)) || throw(ArgumentError("the frequencies must start at 0, unless `method = :schild`"))
 
-    u = unit(eltype(x)) * unit(eltype(t))
-    n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1); kwargs...) # No spikes, no energy
-
+    u = unit(eltype(t))
+    n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1) * u; kwargs...)
+    σ = eltype(t) <: Quantity ? 0.005u"s" : 0.005
     if method isa Function
-        # Find the autocovariance function and take the Fourier transform
-        τs = range(start = 0, stop = 1 / step(frange) / 2, length = nfft)
-        τs = [-reverse(τs[2:end]); τs]
+        first(times(x)) > last(times(x)) && (x = reverse(x))
+        m = max(2nfft - 1, ceil(Int, 2 / uconvert(NoUnits, σ * df))) # Resolve narrow overlaps even at low frequencies
+        τs = (-(m ÷ 2):((m - 1) ÷ 2)) ./ (m * df)
         ρ = [method(x, 𝒯(τ)(x)) for τ in τs]
-        S̄ = abs.(rfft(ρ))
-        @assert length(S̄) == nfft
+        S̄ = abs.(rfft(ustripall(ρ)))[1:nfft]
     else
-        S̄ = abs.(spikefft(frange, x[x], method)) .^ 2
+        S̄ = abs2.(spikefft(frange, t, Val(method === :gaussian ? :schild : method)))
+        maximum(S̄) ≤ (n * eps(Float64))^2 && fill!(S̄, 0)
+        if method === :gaussian
+            S̄ .*= exp.(-(2π .* uconvert.(NoUnits, σ .* frange)) .^ 2)
+        end
     end
 
-    # Normalize the energy spectrum to obey Parseval's theorem
-    S̄ = S̄ ./ ustripall((2 * sum(S̄) - S̄[1]) .* df) # Subtract the zero frequency component a bit, so it doesn't bias when we divide by half
-    # display(2 * sum(S̄[2:end]) + S̄[1])
-    S̄ = S̄ * ustripall(length(t)) # Normalized to have total energy equal to energy of signal. Ala parseval.
+    E = sum((-f in frange ? s : 2s) for (f, s) in zip(frange, S̄)) * df
+    S̄ = iszero(E) ? zeros(nfft) * u : uconvert.(u, n .* S̄ ./ E)
     return Spectrum(frange, Dim{:window}([1]), Matrix(S̄')'; kwargs...)
 end
 
 function _energyspectrum(x::SpikeTrain{T, 1} where {T}, frange::Tuple; kwargs...)
-    return _energyspectrum(x, 0:first(frange):last(frange); kwargs...)
+    return _energyspectrum(x, zero(first(frange)):first(frange):last(frange); kwargs...)
 end
 
 """

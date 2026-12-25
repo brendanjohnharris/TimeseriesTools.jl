@@ -26,7 +26,7 @@ function interpolate end
     resample(x, target, args...; dims = 1, kwargs...)
 
 Evaluate an interpolant of `x` on `target`, returning a new series with the same
-non-interpolated dimensions. Method-only function: provided by extensions.
+non-interpolated dimensions. Unitful targets are converted to each lookup unit. Method-only function: provided by extensions.
 
 - `using DataInterpolations`: per-axis resampling along `dims = 1`. `target` may be an
   `AbstractVector` of new sample points, a `DimensionalData.Dimension`, or a `Number`
@@ -96,8 +96,15 @@ end
 
 # A regular grid spanning `t` with step `dt`, from `first(t)` up to (not exceeding) `last(t)`.
 # `stop` is a soft bound that `range` snaps to the last whole step. Shared by the
-# interpolation extensions for `Number`-period resampling; `dt` must share the lookup's units.
-_regular_grid(t, dt) = range(start = first(t), step = dt, stop = last(t))
+# interpolation extensions for `Number`-period resampling.
+_regular_grid(t, dt) = range(start = first(t), step = _inunit(t, dt), stop = last(t))
+
+# The points or period `x` in the unit of the lookup `t`, since the interpolants strip units
+function _inunit(t, x)
+    eltype(x) <: Quantity && return x .|> unit(eltype(t)) # Keep ranges regular
+    isconcretetype(eltype(x)) && return x
+    return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
+end
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.
 # Each slice is the 1-D view along `dims`; `f` returns the transformed slice. Used by the

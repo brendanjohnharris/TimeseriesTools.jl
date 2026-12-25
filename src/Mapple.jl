@@ -686,8 +686,8 @@ function fit_mapple(
 
     # For a fixed count, take the strongest peaks with no threshold (the count is the
     # selection). For `:auto`, gate on a data-driven prominence threshold. A (near-)flat residual
-    # (a smooth spectrum the background already explains) has no peaks; skip detection, since
-    # findpeaks' width estimate is NaN on a flat signal and would throw an InexactError.
+    # (a smooth spectrum the background already explains) has no peaks; skip detection, which
+    # would find peaks in the rounding error.
     auto = !(peaks isa Integer)
     resvec = parent(residual)
     spread = maximum(resvec) - minimum(resvec)

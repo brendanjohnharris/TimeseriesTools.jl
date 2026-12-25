@@ -26,7 +26,7 @@ include("Unitful.jl")
 Bandpass filter `x` over the band `pass`, given as a two-element vector, tuple or interval.
 Provided by `DSPExt` (loaded with `using DSP`), which applies a zero-phase forward-backward
 (`filtfilt`) filter along the first dimension. The sampling rate is read from the time lookup of a
-`RegularTimeseries`, or supplied as `fs` for a plain array.
+`RegularTimeseries`, or supplied as `fs` for a plain array; `pass` can have another unit.
 
 The single-argument form is a no-op that returns `x` unchanged, so a pipeline that filters
 optionally stays valid without `DSP` loaded; calling with a `pass` band and no `DSP` is a
@@ -53,11 +53,10 @@ lowpass(x::AbstractTimeseries) = x
 """
     timescale(x::UnivariateTimeseries; method = :ac_crossing)
 
-Characteristic timescale of `x`.
-
-!!! warning "Not implemented"
-    Only the dispatch stub exists: no `method` is currently implemented, so calling this throws a
-    `MethodError`. It is retained as a placeholder for an extension to fill.
+The first downward zero crossing of the autocorrelation in time units, or the
+first upward crossing if lag one is negative. Returns `NaN` without a crossing.
+Fixed calendar intervals use seconds. Provided by TimeseriesFeatures.jl (loaded with
+`using TimeseriesFeatures, StatsBase`).
 """
 function timescale(x::UnivariateTimeseries; method = :ac_crossing)
     return timescale(x::UnivariateTimeseries, Val{method}())
@@ -155,9 +154,9 @@ Bootstrap an arbitrary `average` function over `x`, returning
 `using Bootstrap`).
 
 Uses balanced sampling with `N` resamples and a bias-corrected accelerated (BCa) interval at the
-`confint` level. `NaN`s are dropped, and a slice with fewer than five finite values returns `NaN`s
-rather than an estimate. For an array of more than one dimension, each slice along `dims` is
-bootstrapped independently and the results are collected into arrays of the same shape.
+`confint` level. Missing and nonfinite samples are dropped. Fewer than five remaining
+values give `NaN` estimates and limits. Arrays retain the dimensions outside `dims`.
+Reducing all dimensions returns the same result as passing a vector.
 """
 function bootstrapaverage end
 

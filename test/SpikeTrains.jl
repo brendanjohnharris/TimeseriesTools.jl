@@ -39,6 +39,27 @@
 
 end
 
+@testitem "Spike spectra: frequencies and units" begin
+    using Unitful
+    ts = [0.5, 1.2, 2.9, 3.1]
+    x, X = spiketrain(ts), spiketrain(1000ts * u"ms")
+    P(f) = abs2(sum(cispi.(-2f .* ts)))
+    energy(S, fs) = (2sum(S) - sum(S[iszero.(fs)])) * step(fs) # f > 0 also stands for -f
+
+    for fs in (0:0.1:1, 0:0.1:0.9, 0.5:0.1:1.4)
+        @test energyspectrum(x, fs; method = :schild) ≈ 4P.(fs) ./ energy(P.(fs), fs)
+    end
+    fs = 0:0.1:10
+    G = P.(fs) .* exp.(-(0.1π .* fs) .^ 2) # Gaussians of width 0.05
+    @test energyspectrum(x, fs; method = stoic(; σ = 0.05)) ≈ 4G ./ energy(G, fs) rtol = 1.0e-3
+    @test_throws ArgumentError energyspectrum(x, 0.5:0.1:1.4)
+
+    fs = 0:0.1:1
+    @test parent(energyspectrum(X, fs * u"Hz")) ≈ parent(energyspectrum(x, fs)) * u"s"
+    @test parent(powerspectrum(X, fs * u"Hz"; method = :schild)) ≈ parent(powerspectrum(x, fs; method = :schild))
+    @test spikefft(0.3, x) ≈ spikefft(300u"mHz", X) ≈ sum(cispi.(-0.6 .* ts))
+end
+
 @testitem "Spike-time tiling coefficient" begin
     using IntervalSets
     using LinearAlgebra
@@ -200,4 +221,63 @@ end
     g = TimeseriesTools.convolve(t, 0.1; range = 0.5)
     @test g(10.0) == 0.0
     @test g(2.0) > 0
+end
+
+@testitem "convolve and closeneighbours use the times of the spikes" begin
+    a, b = [1.0, 5.0, 9.0], [1.25, 7.0]
+    D = closeneighbours(a, b; Δt = 0.5)
+    @test D == [0.25 0; 0 0; 0 0]
+    @test closeneighbours(spiketrain(a), spiketrain(b); Δt = 0.5) == D
+    binned = Timeseries(in.(0:0.25:9, Ref(a)), 0:0.25:9)
+    @test closeneighbours(binned, spiketrain(b); Δt = 0.5) == D
+    for range in (0, 1)
+        @test TimeseriesTools.convolve(binned, 0.5; range)(1.5) ≈ TimeseriesTools.convolve(spiketrain(a), 0.5; range)(1.5) > 0
+    end
+end
+
+@testitem "Spike spectra on short and two-sided grids" begin
+    using Unitful
+    x = spiketrain([0.0, 1.0])
+    f = 0:0.25:1
+    G = abs2.(1 .+ cispi.(-2 .* f)) .* exp.(-(2π * 0.005 .* f) .^ 2)
+    expected = 2G ./ ((2sum(G) - G[1]) * step(f))
+    @test parent(energyspectrum(x, f)) ≈ expected
+    @test all(iszero, powerspectrum(spiketrain(Float64[]), f))
+    @test sum(energyspectrum(x, -1.0:0.5:1; method = :schild)) * 0.5 ≈ 2
+    @test all(iszero, energyspectrum(x, 0.5:1.0:1.5; method = :schild))
+    for method in (:schild, :gaussian)
+        @test_throws ArgumentError energyspectrum(x, 0:0.1:-1; method)
+        @test_throws ArgumentError energyspectrum(x, range(0.0; step = 0.0, length = 1); method)
+        b = Timeseries(Bool[1, 0, 1], 2:-1:0)
+        @test parent(powerspectrum(b, f; method)) ≈ parent(powerspectrum(reverse(b), f; method))
+        @test parent(powerspectrum(spiketrain(Int8[-100, 100]), f; method)) ≈ parent(powerspectrum(spiketrain([-100, 100]), f; method))
+    end
+    X = spiketrain([0.0, 1000.0]u"ms")
+    S = energyspectrum(X, f * u"Hz"; method = stoic(; σ = 50u"ms", normalize = false))
+    @test parent(S) ≈ parent(energyspectrum(x, f; method = stoic(; σ = 0.05))) * u"s"
+    @test all(isfinite, energyspectrum(Timeseries(collect(1.0:8), (1:8)u"s")))
+    @test all(isfinite, energyspectrum(Timeseries([1.0, 2.0], (1:2)u"s"), 0u"Hz"))
+    @test_throws ArgumentError energyspectrum(Timeseries([1.0], 1:1))
+end
+
+@testitem "Spike windows and kernels" begin
+    using Unitful
+    @test stoic(Int8[-100], Int8[100]; σ = 100) ≈ exp(-1)
+    @test closeneighbours(Int8[-100], Int8[100]; Δt = 200)[1, 1] == 200
+    @test closeneighbours(Int8[127], Int8[117]; Δt = Int8(10))[1, 1] == 10
+    @test iszero(closeneighbours(Float32[1.0e8], Float32[1.0e8 + 8]; Δt = 5.0f0)[1, 1])
+    @test closeneighbours(spiketrain([1.0]u"s"), spiketrain([1001]u"ms"); Δt = 5u"ms")[1, 1] ≈ 1u"ms"
+    @test sttc([0.1], [0.4]; Δt = 0.3) == 1
+    @test sttc([2^55], [2^55 + 1]; Δt = 0) == 0
+    a = [0.0, 0.5]
+    @test stoic(a, a; σ = 1, kpi = σ -> d -> iszero(d) ? 1 : exp(-d), normalize = false) ≈ 2 + 2exp(-0.5)
+    xs = [a, a .+ 1]
+    for f in (sttc, stoic)
+        @test f(xs; τ = 1) == [f(x, y .+ 1) for x in xs, y in xs]
+        @test f(a * u"s", a * u"s") ≈ f(a, a)
+    end
+    y = Timeseries(Bool[0, 1, 0], (0:2)u"s")
+    @test TimeseriesTools.convolve(y, 1u"s"; range = 2u"s")(0u"s") ≈ TimeseriesTools.normal(1u"s")(1u"s")
+    @test unit(TimeseriesTools.convolve(y, 1u"s"; range = 2u"s")(5u"s")) == u"s^-1"
+    @test TimeseriesTools.convolve(spiketrain(UInt8[2]), 1; range = 2)(UInt8(1)) > 0
 end

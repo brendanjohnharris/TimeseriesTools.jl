@@ -107,6 +107,7 @@ Increase the sampling density of `x` by `factor` along `dims`, using a joint
 `DataInterpolationsND` fit (`dimspec` selects the per-axis interpolation method, as in
 [`interpolate`](@ref)). Unlike the 1-D `upsample`, all `dims` are interpolated jointly in a
 single pass rather than axis-by-axis. `x` must be gap-free.
+Unitful targets are converted to the corresponding lookup units.
 """
 function upsample(
         x::DimensionalData.AbstractDimArray, factor::Number,
@@ -131,6 +132,7 @@ of new lookups/dimensions (one per dimension of `x`; pass the existing lookup to
 axis unchanged), or a single `Number` giving a common sampling period along every axis (the
 grid runs from each axis' first sample up by that step, not exceeding the last). `dimspec`
 selects the per-axis interpolation method, as in [`interpolate`](@ref). `x` must be gap-free.
+Unitful targets are converted to the corresponding lookup units.
 """
 function resample(
         x::DimensionalData.AbstractDimArray, targets, dimspec::Union{NDDimSpec, Tuple};
@@ -154,7 +156,9 @@ function _nd_targets(x, targets::Tuple)
         throw(ArgumentError("expected $(ndims(x)) target lookups, got $(length(targets))"))
     return ntuple(ndims(x)) do i
         t = targets[i]
-        t isa DimensionalData.Dimension ? t : rebuild(DimensionalData.dims(x, i), t)
+        d = DimensionalData.dims(x, i)
+        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), parent(lookup(t)))) :
+            rebuild(d, TimeseriesTools._inunit(lookup(d), t))
     end
 end
 
