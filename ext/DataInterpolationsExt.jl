@@ -9,7 +9,7 @@ import TimeseriesTools: interpolate, resample, impute
 
 function interpolate(
         x::DimensionalData.AbstractDimVector,
-        interp::Type{<:AbstractInterpolation} = AkimaInterpolation,
+        interp::Union{Type{<:AbstractInterpolation}, Function} = AkimaInterpolation,
         args...; extrapolation = ExtrapolationType.Extension, kwargs...
     )
     DimensionalData.isforward(x) ||
@@ -63,7 +63,7 @@ as missing. `args...`/`kwargs...` are forwarded to `interpolate`.
 """
 function impute(
         x::DimensionalData.AbstractDimArray,
-        interp::Type{<:AbstractInterpolation} = AkimaInterpolation,
+        interp::Union{Type{<:AbstractInterpolation}, Function} = AkimaInterpolation,
         args...; dims = 1, replace = [NaN, Nothing, Missing], kwargs...
     )
     return TimeseriesTools._mapslices_dims(x; dims) do s
@@ -83,9 +83,12 @@ Fit an interpolant to `x` along `dims` and evaluate it at `t_new`.
 
 Points or a period with another unit are converted to the unit of the lookup of `x`.
 
-`interp` is any `DataInterpolations.AbstractInterpolation` subtype; `args...` and
-`kwargs...` are forwarded to its constructor (e.g. `extrapolation`,
-`cache_parameters`, BSpline degree, etc.).
+`interp` is a `DataInterpolations.AbstractInterpolation` type, or a function that takes the
+values, the times and keywords, such as `PCHIPInterpolation`. `args...` (e.g. the degree and
+knots of a B-spline) and `kwargs...` (e.g. `extrapolation`) are passed on to it.
+
+Hermite splines take the derivatives first, in the units of `x` and its lookup, so wrap them:
+`resample(x, t_new, (u, t; kwargs...) -> CubicHermiteSpline(du, u, t; kwargs...))`.
 """
 function resample(
         x::DimensionalData.AbstractDimArray, t_new, args...; dims = 1, kwargs...

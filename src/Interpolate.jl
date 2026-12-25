@@ -11,7 +11,8 @@ provided by extensions, and the available signatures depend on which interpolati
 backend is loaded.
 
 - `using DataInterpolations` enables a per-axis 1-D method on `AbstractDimVector`,
-  parameterised by a `DataInterpolations.AbstractInterpolation` type.
+  parameterised by a `DataInterpolations.AbstractInterpolation` type, or a function of the
+  values and times.
 - `using DataInterpolationsND` enables a joint N-D method on `AbstractDimArray`,
   parameterised by `DataInterpolationsND.AbstractInterpolationDimension` types (or
   instances), one per axis.
@@ -31,7 +32,7 @@ non-interpolated dimensions. Unitful targets are converted to each lookup unit. 
 - `using DataInterpolations`: per-axis resampling along `dims = 1`. `target` may be an
   `AbstractVector` of new sample points, a `DimensionalData.Dimension`, or a `Number`
   (interpreted as a sampling period). Pass an
-  `AbstractInterpolation` subtype as `args[1]` to select the interpolation method
+  `AbstractInterpolation` subtype, or a function, as `args[1]` to select the interpolation method
   (default `AkimaInterpolation`).
 - `using DataInterpolationsND`: joint multi-axis resampling. `target` is a tuple of new
   lookups (one per dimension of `x`) or a `Number` (common period along every axis), and

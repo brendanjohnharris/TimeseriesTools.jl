@@ -106,6 +106,12 @@ end
     )
     @test yc ≈ sin.(lookup(yc, 𝑡)) atol = 1.0e-3
 
+    # * B-splines take a degree and knots, Hermite splines their derivatives in a function
+    hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
+    for args in ((BSplineInterpolation, 3, :Average), (PCHIPInterpolation,), (hermite,))
+        @test resample(x, 0.25, args...) ≈ sin.(0:0.25:10) atol = 1.0e-2
+    end
+
     # * Multivariate (matrix)
     M = Timeseries(
         hcat(sin.(ts), cos.(ts), sinc.(ts)),
@@ -178,6 +184,7 @@ end
     @test !any(isnan, parent(y))
     @test lookup(y, 𝑡) == lookup(x, 𝑡)
     @test y ≈ truth atol = 1.0e-2
+    @test impute(x, PCHIPInterpolation) ≈ truth atol = 1.0e-2
 
     # * missing values are filled (Union eltype)
     vm = Vector{Union{Missing, Float64}}(truth)

@@ -43,6 +43,7 @@ Fixed:
 - `bandpass`, `highpass` and `lowpass` ignored the prefixes of units: a pass band in kHz for a time axis in seconds counted as Hz. Units are now converted.
 - `bandpass`, `highpass` and `lowpass` threw on a descending time axis. `bandpass` also threw for a tuple or interval with a `designmethod`.
 - `resample` ignored the unit of its target: `0.001u"s"` counted as 0.001 ms on a time axis in ms. The target is now converted to the unit of the axis.
+- `interpolate`, `resample`, `upsample` and `impute` threw for `PCHIPInterpolation`, which is a function rather than a type, and could not use Hermite splines. They now accept any function of the values and times.
 - `isoamplitude` was a quarter of a cycle behind its input: it returned the sine of the phase, and now returns the cosine. For the previous values use `sin.(analyticphase(x))`. It also threw for several channels with units.
 - `phasestitch` matched the segment after a skipped one to the skipped segment, so that the phase could jump.
 - `closeneighbours` compared the values of two spike trains (all `true`) rather than their times.
