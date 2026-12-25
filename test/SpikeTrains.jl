@@ -19,6 +19,7 @@
     r = vec(p) ./ P
     @test all(r .≈ first(r))
     @test st == times(t)
+    @test_throws "no spikes" spikefft(freqs(p), Timeseries(falses(3), 1:3))
 
     # Test this returns an identical result for spikes measured at regular intervals
     x = Timeseries(zeros(length(ts)), ts)
@@ -185,10 +186,12 @@ end
 # end
 
 @testitem "gammarenewal from a spike train" begin
-    using Distributions
+    using Distributions, Random
     x = gammarenewal(spiketrain([1, 2, 4]), 2, 0.5)
     @test x isa SpikeTrain
     @test length(x) == 3
+    a, b = (gammarenewal(3, 2, 0.5; rng = Xoshiro(1)) for _ in 1:2)
+    @test times(a) == times(b)
 end
 
 @testitem "convolve: no spikes within range gives zero" begin

@@ -216,7 +216,7 @@ spike times `tₖ`, computed directly from the spike times rather than from a bi
 vector of spike times. `abs2` of the result, divided by the duration, is the periodogram.
 """
 function spikefft(fs, t::SpikeTrain, method = :schild)
-    isempty(findfirst(t)) && error("Spike train contains no spikes")
+    any(t) || error("Spike train contains no spikes")
     F = spikefft(times(t[t]), Val(method))
     return Spectrum(fs, F.(fs))
 end

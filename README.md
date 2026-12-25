@@ -50,7 +50,7 @@ To install TimeseriesTools.jl, simply run the following command in your Julia RE
 
 ## Usage
 
-Here's a quick example to get you started:
+Here's a quick example to get you started, which also needs `] add TimeseriesMakie CairoMakie Unitful`:
 
 ```julia
 using TimeseriesTools, TimeseriesMakie, CairoMakie, Unitful

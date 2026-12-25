@@ -16,7 +16,7 @@ analyticphase(x) = x |> hilbert .|> angle
 analyticamplitude(x) = x |> hilbert .|> abs
 function instantaneousfreq(x)
     y = analyticphase(x)
-    unwrap!(y)
+    unwrap!(y; dims = 1)
     return centralderiv(y) ./ (2π) # Out-of-place, since a unitful time step changes the eltype
 end
 

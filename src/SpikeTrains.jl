@@ -63,21 +63,8 @@ function sttc(a, b; Δt = 0.025)
         return 0.0
     end
 
-    Ta = 0
-    ext = first(a) - Δt # so that the first window is a full one
-    for _a in a
-        Ta += min(_a + Δt - ext, 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
-        ext = _a + Δt
-        # Assume the first and last spikes with their overhanging windows are negligible
-    end
-    Ta = Ta / (last(a) - first(a) + 2 * Δt)
-    Tb = 0
-    ext = first(b) - Δt
-    for _b in b
-        Tb += min(_b + Δt - ext, 2 * Δt)
-        ext = _b + Δt
-    end
-    Tb = Tb / (last(b) - first(b) + 2 * Δt)
+    Ta = tiledfraction(a, Δt)
+    Tb = tiledfraction(b, Δt)
 
     i = 1 # Keep track of which spikes are behind us
     Na = 0
@@ -85,7 +72,7 @@ function sttc(a, b; Δt = 0.025)
         while _a > b[i] + Δt && i < length(b)
             i += 1
         end
-        if b[i] - Δt < _a ≤ b[i] + Δt
+        if b[i] ≤ _a + Δt && _a ≤ b[i] + Δt
             Na += 1
         end
     end
@@ -95,20 +82,33 @@ function sttc(a, b; Δt = 0.025)
         while _b > a[i] + Δt && i < length(a)
             i += 1
         end
-        if a[i] - Δt < _b ≤ a[i] + Δt
+        if a[i] ≤ _b + Δt && _b ≤ a[i] + Δt
             Nb += 1
         end
     end
     Pa = Na / length(a)
     Pb = Nb / length(b)
-    return 0.5 * ((Pa - Tb) / (1 - Pa * Tb) + (Pb - Ta) / (1 - Pb * Ta))
+    f(P, T) = P * T == 1 ? 1.0 : (P - T) / (1 - P * T) # 0/0 counts as 1, as in Elephant
+    return 0.5 * (f(Pa, Tb) + f(Pb, Ta))
 end
+
+# Fraction of the time spanned by the windows `t .± Δt` that lies in at least one of them
+function tiledfraction(t, Δt)
+    T = 2 * Δt
+    for i in 2:length(t)
+        T += min(t[i] - t[i - 1], 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
+    end
+    return T / (last(t) - first(t) + 2 * Δt)
+end
+
+_spiketimes(x::UnivariateTimeseries) = times(x)
+_spiketimes(x::UnivariateSpikeTrain) = spiketimes(x) # `false` entries are not spikes
 
 function sttc(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwargs...)
     if τ != 0.0
         b = 𝒯(τ)(b)
     end
-    return sttc(times(a), times(b); kwargs...)
+    return sttc(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 sttc(; kwargs...) = (x, y) -> sttc(x, y; kwargs...)
 function sttc(
@@ -235,7 +235,7 @@ function stoic(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwarg
     if τ != 0.0
         b = 𝒯(τ)(b)
     end
-    return stoic(times(a), times(b); kwargs...)
+    return stoic(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 stoic(; kwargs...) = (x, y) -> stoic(x, y; kwargs...)
 
@@ -288,7 +288,7 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 function pointprocess! end
 
 """
-    gammarenewal!(spikes, α, θ; t0 = randn() * α / θ, kwargs...)
+    gammarenewal!(spikes, α, θ; rng = Random.default_rng(), t0 = randn(rng) * α * θ, kwargs...)
 
 Generate a sequence of gamma-distributed renewal spikes in place.
 
@@ -299,7 +299,7 @@ Arguments:
 - `α`: The shape parameter of the gamma distribution.
 - `θ`: The scale parameter of the gamma distribution.
 - `t0`: The initial time of the spike train. Defaults to a random value drawn from a normal
-  distribution with mean of 0 and standard deviation equal to the mean firing rate.
+  distribution with mean of 0 and standard deviation equal to the mean inter-spike interval.
 - `kwargs...`: Additional keyword arguments to be passed to [`pointprocess!`](@ref).
 """
 function gammarenewal! end
@@ -318,7 +318,7 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 - `θ`: Scale parameter of the gamma distribution (equivalent to the Fano factor).
 - `t0`: The initial time of the spike train, prior to the first sampled spike. Defaults to a
  random value drawn from a normal distribution with mean of 0 and standard deviation equal
- to the mean firing rate.
+ to the mean inter-spike interval.
 
 # Returns
 - A [`SpikeTrain`](@ref) containing the generated spike times.
