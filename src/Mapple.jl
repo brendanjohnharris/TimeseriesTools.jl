@@ -442,7 +442,7 @@ export mapple_residuals, mapple_loss, rsquared, vcov, stderror, freelabels
     freelabels(m::MAPPLE, spectrum; fix = nothing)
 
 Labels of the parameters a fit actually searched, in the row/column order of [`vcov`](@ref). The
-complement of [`_held`](@ref): every other parameter was held, so it carries no uncertainty.
+complement of `_held`: every other parameter was held, so it carries no uncertainty.
 """
 function freelabels(m::MAPPLE, spectrum::AbstractDimVector; fix = nothing)
     log_f = map(log10, lookup(spectrum, 1))
@@ -686,8 +686,8 @@ function fit_mapple(
 
     # For a fixed count, take the strongest peaks with no threshold (the count is the
     # selection). For `:auto`, gate on a data-driven prominence threshold. A (near-)flat residual
-    # (a smooth spectrum the background already explains) has no peaks; skip detection, since
-    # findpeaks' width estimate is NaN on a flat signal and would throw an InexactError.
+    # (a smooth spectrum the background already explains) has no peaks; skip detection, which
+    # would find peaks in the rounding error.
     auto = !(peaks isa Integer)
     resvec = parent(residual)
     spread = maximum(resvec) - minimum(resvec)

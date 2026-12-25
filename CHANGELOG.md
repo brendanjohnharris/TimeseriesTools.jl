@@ -9,7 +9,8 @@ Breaking:
 
 - `convolve` is no longer exported: it clashed with `Distributions.convolve`, which `DistributionsExt` users load. Call `TimeseriesTools.convolve`.
 - `spikefft` returns the complex Fourier transform of the spike times rather than the periodogram.
-- `sttc` divides the time tiled by each train by one recording time, from the first to the last spike of both trains together. Before, each train had its own, which gave too low a coefficient for sparse or bursty trains. Every coefficient changes, by at most 0.002 for two independent 5 Hz trains over 100 s.
+- `sttc` divides the time tiled by each train by one recording time, from the first to the last spike of both trains together, plus `Δt` at each end. Before, each train had its own, which gave too low a coefficient for sparse or bursty trains. In 3000 pairs of independent trains of 500 spikes each over 100 s, the median absolute change was 0.00037 and the largest was 0.00284.
+- `findpeaks(x; strict = false)` skips `NaN` and `missing` values as if they were not there.
 
 Fixed:
 
@@ -20,9 +21,35 @@ Fixed:
 - `findpeaks(X, w)` ignored the window `w` for arrays of more than one dimension.
 - `findpeaks(x; N)` returned the prominences of all peaks rather than of the `N` most prominent, and threw a `BoundsError` if there were fewer than `N` peaks.
 - `findpeaks(x; strict = false)` threw an `InexactError` if a `NaN` interrupts the flank of a peak.
+- `findpeaks(x; strict = false)` could miss a peak beside a `NaN`. With `strict = true` the same peak could throw an `InexactError`.
+- `findpeaks` threw an `InexactError` for a flat top of three or more equal samples. With `minprom`, it left such flat peaks out.
+- For `w > 1`, `findpeaks` could miss a flat top or both of two equal peaks within `w` samples. It now finds the first sample of the flat top and the first of the two peaks.
+- Peak prominences could overflow for integer data. They are now floating point numbers.
+- `findpeaks` gave reversed widths on a descending axis, for which `maskpeaks` marked no samples.
+- `findpeaks` and `maskpeaks` threw for `dims` given as a tuple, such as `(1,)`, or as a dimension type.
 - `powerspectrum(x::SpikeTrain, frange; method = :schild)` returned the periodogram squared; it is now proportional to the periodogram.
 - `energyspectrum(x, f_min)` and `powerspectrum(x, f_min)` dropped the unit of `f_min`: `0.1u"Hz"` counted as 0.1 per ms if the times are in ms. The unit is now converted, and `0u"Hz"` no longer throws.
 - `spikefft` shifted the spike-time vector it was given in place.
+- `spikefft` threw for a `SpikeTrain` and a single frequency.
+- The default spectrum of a spike train is now exact. Its shape used to depend on the frequency range and spacing. For 200 random spikes over 10 s on `0:0.1:10`, the correlation with the exact spectrum at positive frequencies was 0.2 to 0.4.
+- The default spectrum of a spike train gave the values for the frequencies from 0 if the range starts elsewhere. It now accepts any range. A custom overlap function throws an `ArgumentError` for a range that does not start at 0.
+- `method = :schild` counted some frequencies twice when the range included both positive and negative frequencies.
+- The spectrum of a spike train dropped the last of an odd number of frequencies. With the default method, the frequencies were also too high by a factor of 1 + 1/(2n - 2) for n frequencies, and with `method = :schild` the energy was too high if the frequencies do not start at 0.
+- The spectrum of a spike train with units had the wrong unit (with times in s, energy in s⁻² and power in s⁻³), and the default method threw an error. Energy now has the unit of time, and power none.
+- `sttc` and `stoic` threw for a shift `τ` given with vectors of spike times.
+- `stoic(xs; normalize = false)` of several trains gave ones on the diagonal rather than the energy of each train.
+- `stoic` gave wrong values or `NaN` for unsigned and 8-bit integers, and threw for times with units. `closeneighbours` missed pairs of unsigned integers.
+- `sttc` returned `NaN` for `Δt = 0` if all spikes coincide (now 1), and a coefficient for a negative `Δt`, which now throws an `ArgumentError`.
+- `bandpass`, `highpass` and `lowpass` ignored the prefixes of units: a pass band in kHz for a time axis in seconds counted as Hz. Units are now converted.
+- `bandpass`, `highpass` and `lowpass` threw on a descending time axis. `bandpass` also threw for a tuple or interval with a `designmethod`.
+- `resample` ignored the unit of its target: `0.001u"s"` counted as 0.001 ms on a time axis in ms. The target is now converted to the unit of the axis.
+- `interpolate`, `resample`, `upsample` and `impute` threw for `PCHIPInterpolation`, which is a function rather than a type, and could not use Hermite splines. They now accept any function of the values and times.
+- `isoamplitude` was a quarter of a cycle behind its input: it returned the sine of the phase, and now returns the cosine. For the previous values use `sin.(analyticphase(x))`. It also threw for several channels with units.
+- `phasestitch` matched the segment after a skipped one to the skipped segment, so that the phase could jump.
+- `closeneighbours` compared the values of two spike trains (all `true`) rather than their times.
+- `TimeseriesTools.convolve` threw an `AssertionError` for a binned spike train.
+- `bootstrapaverage`, `bootstrapmean` and `bootstrapmedian` returned an unnamed tuple for fewer than 5 values, and threw for a matrix of integers.
+- The bootstrap functions now skip `missing` and infinite values as well as `NaN`. With fewer than five values left, the estimate and limits keep the unit of the data.
 - `madev` used 1, 2, 3, ... time units as its default lags, whatever the sampling period: lags longer than the series gave 0, and lags between samples were rounded. On a unitful time axis, the default lags threw an error. They are now multiples of the sampling period.
 - `madev` threw an `InexactError` for integers, gave wrong values for unsigned integers, and read outside the data for negative lags, which now throw an `ArgumentError`.
 - `instantaneousfreq` threw a `DimensionError` on a unitful time axis, and an `ArgumentError` for more than one channel.

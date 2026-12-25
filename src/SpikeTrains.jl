@@ -1,46 +1,51 @@
 using SparseArrays
+using Unitful
 using Random
 export spikefft, sttc, closeneighbours, stoic, pointprocess!, gammarenewal!,
     gammarenewal, fano_factor
 
-normal(σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* x .^ 2 ./ σ^2)
+_spiketime(t) = t
+_spiketime(t::Integer) = signed(widen(t)) # Differences must fit, including across zero
+_spiketime(t::Union{Float16, Float32}) = Float64(t)
+_spiketime(t::Unitful.Quantity) = _spiketime(ustrip(t)) * unit(t)
+
+normal(σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* float.(x) .^ 2 ./ float(σ)^2)
 normal(μ, σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* (x .- μ) .^ 2 ./ (σ^2))
 npi(σ) = normal(sqrt(2) * σ) # The integral of the product of two gaussians with separation `x` and equal variance σ²
 """
-    TimeseriesTools.convolve(t::SpikeTrain; kernel::Function, range = 0.0)
-    TimeseriesTools.convolve(t::SpikeTrain, p; kernel = normal, kwargs...)
+    TimeseriesTools.convolve(t::UnivariateSpikeTrain; kernel::Function, range = 0.0)
+    TimeseriesTools.convolve(t::UnivariateSpikeTrain, p; kernel = normal, kwargs...)
 
 Convolve a spike train with `kernel`, returning a function `f(x)` that evaluates the smoothed
 spike density at time `x` (the sum of `kernel` centred on each spike). The second form builds the
 kernel from a single parameter `p` (e.g. `TimeseriesTools.convolve(t, σ)` for a Gaussian of width `σ`). A positive
 `range` restricts each evaluation to spikes within `range` of `x`, which is faster when the kernel
-decays quickly.
+decays quickly. Only occupied bins contribute.
 """
-function convolve(t::SpikeTrain; kernel::Function, range = 0.0)
-    @assert all(t .== true)
-    fs = [(x -> kernel(x .- _t)) for _t in times(t)]
-    isempty(fs) && return x -> 0.0
-    return if range > 0
+function convolve(t::UnivariateSpikeTrain; kernel::Function, range = 0.0)
+    ts = _spiketime.(_spiketimes(t))
+    fs = [(x -> kernel(_spiketime.(x) .- _t)) for _t in ts]
+    isempty(fs) && return x -> (eltype(ts) <: Quantity ? zero(kernel(zero(eltype(ts)))) : 0.0)
+    return if range > zero(range)
         function f(x)
-            inrange = [abs(x - b) < range for b in times(t)] # Only consider spikes that are within a reasonable time of one another; the others should be negligible if the kernel decays
+            inrange = [abs(_spiketime(x) - b) < range for b in ts]
             _x = [g(x) for (i, g) in enumerate(fs) if inrange[i]]
-            isempty(_x) && return 0.0
+            isempty(_x) && return (eltype(ts) <: Quantity ? zero(kernel(zero(eltype(ts)))) : 0.0)
             return sum(_x)
         end
     else
         function h(x)
             _x = [g(x) for g in fs]
-            isempty(_x) && return 0.0
             return sum(_x)
         end
     end
 end
 
-function convolve(t::SpikeTrain, p; kernel::Function = normal, kwargs...)
+function convolve(t::UnivariateSpikeTrain, p; kernel::Function = normal, kwargs...)
     return convolve(t; kernel = kernel(p), kwargs...)
 end
 """
-    sttc(a, b; Δt = 0.025)
+    sttc(a, b; Δt = 0.025, τ = 0)
 
 The spike-time tiling coefficient, a measure of correlation between spike trains [1]. The
 recording is taken to last from the first to the last spike of either train, plus `Δt` on both sides.
@@ -48,44 +53,50 @@ recording is taken to last from the first to the last spike of either train, plu
 # Arguments
 - `a::Vector{<:Real}`: A sorted vector of spike times.
 - `b::Vector{<:Real}`: A second sorted vector of spike times .
-- `Δt::Real=0.025`: The time window for calculating the STTC.
+- `Δt::Real=0.025`: The coincidence window. The default is 25 ms for unitful times.
+- `τ`: Shift the second train by this amount before comparing them.
 
 # Returns
 - `sttc::Real`: The STTC value.
 
 # References
-    [1] [Cutts & Eglen 2014](https://doi.org/10.1523%2FJNEUROSCI.2767-14.2014)
+[1] [Cutts & Eglen 2014](https://doi.org/10.1523%2FJNEUROSCI.2767-14.2014)
 """
-function sttc(a, b; Δt = 0.025)
+function sttc(a, b; Δt = eltype(a) <: Quantity ? 0.025u"s" : 0.025, τ = 0)
     issorted(a) || throw(ArgumentError("first spike train `a` must be sorted"))
     issorted(b) || throw(ArgumentError("second spike train `b` must be sorted"))
+    Δt < zero(Δt) && throw(ArgumentError("`Δt` must not be negative"))
 
     if isempty(a) || isempty(b)
         return 0.0
     end
-    a, b = 1.0 .* a, 1.0 .* b # Smaller types could round or overflow
+    a, b = _spiketime.(a), _spiketime.(b)
+    iszero(τ) || (b = b .+ _spiketime(τ))
+    window = _spiketime(Δt)
+    past(t, s) = ustrip(s) isa Integer ? t - s > window : t > s + window # Keep floating window endpoints inclusive
 
-    T = max(last(a), last(b)) - min(first(a), first(b)) + 2 * Δt # Duration of the recording
-    Ta = tiledtime(a, Δt) / T
-    Tb = tiledtime(b, Δt) / T
+    T = max(last(a), last(b)) - min(first(a), first(b)) + 2 * window # Duration of the recording
+    iszero(T) && return 1.0 # All spikes coincide, and `Δt = 0`
+    Ta = tiledtime(a, window) / T
+    Tb = tiledtime(b, window) / T
 
     i = 1 # Keep track of which spikes are behind us
     Na = 0
     for _a in a
-        while _a > b[i] + Δt && i < length(b)
+        while past(_a, b[i]) && i < length(b)
             i += 1
         end
-        if b[i] ≤ _a + Δt && _a ≤ b[i] + Δt
+        if !past(_a, b[i]) && !past(b[i], _a)
             Na += 1
         end
     end
     i = 1
     Nb = 0
     for _b in b
-        while _b > a[i] + Δt && i < length(a)
+        while past(_b, a[i]) && i < length(a)
             i += 1
         end
-        if a[i] ≤ _b + Δt && _b ≤ a[i] + Δt
+        if !past(_b, a[i]) && !past(a[i], _b)
             Nb += 1
         end
     end
@@ -107,10 +118,7 @@ end
 _spiketimes(x::UnivariateTimeseries) = times(x)
 _spiketimes(x::UnivariateSpikeTrain) = spiketimes(x) # `false` entries are not spikes
 
-function sttc(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwargs...)
-    if τ != 0.0
-        b = 𝒯(τ)(b)
-    end
+function sttc(a::UnivariateTimeseries, b::UnivariateTimeseries; kwargs...)
     return sttc(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 sttc(; kwargs...) = (x, y) -> sttc(x, y; kwargs...)
@@ -155,18 +163,19 @@ function mapneighbours!(x, y, f!; Δt)
     c = length(y) > length(x)
     a = c ? x : y
     b = c ? y : x
-    la = length(a)
     lb = length(b)
 
     _j = 1 # Keep track of which spikes are behind us
-    j = 1
     for i in eachindex(a)
-        while _j < lb && b[_j] < a[i] - Δt # Catch up to this window
+        t = _spiketime(a[i])
+        while _j < lb && t - _spiketime(b[_j]) > Δt
             _j += 1
         end
         j = _j # Catch up
-        while j ≤ lb && a[i] - Δt ≤ b[j] ≤ a[i] + Δt
-            f!(a[i], b[j], i, j)
+        while j ≤ lb
+            d = abs(t - _spiketime(b[j]))
+            d ≤ Δt || break
+            f!(d, i, j)
             j += 1
         end
     end
@@ -176,7 +185,7 @@ end
 """
     closeneighbours(x, y; Δt)
 
-Constructs a sparse matrix of distances between neighbouring spikes in two sorted spike trains.
+Constructs a sparse matrix of distances between neighbouring spikes in two sorted vectors of times or univariate spike trains. Empty bins are ignored.
 
 # Arguments
 - `x`: A sorted array representing the first spike train.
@@ -187,14 +196,14 @@ Constructs a sparse matrix of distances between neighbouring spikes in two sorte
 A sparse matrix `D` where `D[i, j]` represents the distance between the `i`-th spike in `x` and the `j`-th spike in `y`, for pairs of spikes within `Δt` of each other.
 """
 function closeneighbours(
-        x::AbstractVector{T}, y::AbstractVector{T};
+        x::AbstractVector{T}, y::AbstractVector{S};
         kwargs...
-    ) where {T <: Real}
+    ) where {T <: Number, S <: Number}
     I = Vector{Int64}()
     J = Vector{Int64}()
-    V = Vector{T}()
-    function f!(a, b, i, j)
-        push!(V, abs(a - b))
+    V = promote_type(typeof(_spiketime(zero(T)) - _spiketime(zero(S))), T, S)[]
+    function f!(d, i, j)
+        push!(V, d)
         push!(I, i)
         return push!(J, j)
     end
@@ -203,9 +212,10 @@ function closeneighbours(
     ly = length(y)
     return ly > lx ? sparse(I, J, V, lx, ly) : sparse(J, I, V, lx, ly)
 end
+closeneighbours(x::UnivariateSpikeTrain, y::UnivariateSpikeTrain; kwargs...) = closeneighbours(_spiketimes(x), _spiketimes(y); kwargs...)
 
 """
-    stoic(a, b; kpi = npi, σ = 0.025, Δt = σ * 10)
+    stoic(a, b; kpi = npi, σ = 0.025, Δt = σ * 10, normalize = true, τ = 0)
 
 Compute the spike-train overlap-integral coefficient between two spike trains, after
 normalizing both convolutions to unit energy
@@ -216,10 +226,13 @@ See the unnamed metric from "Schreiber S, Fellous JM, Whitmer JH, Tiesinga PHE, 
 - `a`: Spike train a.
 - `b`: Spike train b.
 - `kpi`: Kernel product integral, a function of the distance between two spikes. Default is `npi`, the integral of two gaussians with equal variance at a given distance from each other.
-- `σ`: Width parameter of the kernel. For `npi`, this is the width of the unit-mass Gaussian kernels. Default is `0.025`.
+- `σ`: Width parameter of the kernel. For `npi`, this is the width of the unit-mass Gaussian kernels. Default is `0.025`, or 25 ms for unitful times.
+- `τ`: Shift the second train by this amount before comparing them.
 - `Δt`: Time window for considering spikes as close. Default is `σ * 10`.
+- `normalize`: Whether to normalize the convolutions. If `false`, the result is their overlap integral.
 """
-function stoic(a, b; kpi = npi, σ = 0.025, Δt = σ * 10, normalize = true)
+function stoic(a, b; kpi = npi, σ = eltype(a) <: Quantity ? 0.025u"s" : 0.025, Δt = 10 * _spiketime(σ), normalize = true, τ = 0)
+    iszero(τ) || (b = _spiketime.(b) .+ _spiketime(τ))
     if normalize
         𝐸a = stoic(a, a; kpi, σ, Δt, normalize = false)
         𝐸b = stoic(b, b; kpi, σ, Δt, normalize = false)
@@ -227,18 +240,16 @@ function stoic(a, b; kpi = npi, σ = 0.025, Δt = σ * 10, normalize = true)
         𝐸a = 1.0
         𝐸b = 1.0
     end
-    𝐶 = [0.0]
-    function f!(a, b, i, j)
-        return 𝐶[1] = 𝐶[1] + kpi(σ)(abs(a - b))
+    kernel = kpi(σ)
+    𝐶 = [zero(1.0 * kernel(zero(σ)))]
+    function f!(d, i, j)
+        return 𝐶[1] = 𝐶[1] + kernel(float(d)) # Small integers would overflow in the kernel
     end
     mapneighbours!(a, b, f!; Δt)
     return 𝐶[1] ./ sqrt(𝐸a * 𝐸b)
 end
 
-function stoic(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwargs...)
-    if τ != 0.0
-        b = 𝒯(τ)(b)
-    end
+function stoic(a::UnivariateTimeseries, b::UnivariateTimeseries; kwargs...)
     return stoic(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 stoic(; kwargs...) = (x, y) -> stoic(x, y; kwargs...)
@@ -251,13 +262,13 @@ function stoic(
         stoic(x, y; kwargs...)
     end
 end
-function stoic(a::AbstractVector{<:AbstractVector}; τ = 0.0, kwargs...)
-    τ == 0.0 || return stoic(a, a; τ, kwargs...) # Not symmetric
-    T = typeof(stoic(first(a), first(a); kwargs...))
-    C = ones(T, length(a), length(a))
+function stoic(a::AbstractVector{<:AbstractVector}; τ = 0.0, normalize = true, kwargs...)
+    τ == 0.0 || return stoic(a, a; τ, normalize, kwargs...) # Not symmetric
+    T = typeof(stoic(first(a), first(a); normalize, kwargs...))
+    C = (normalize ? ones : zeros)(T, length(a), length(a))
     @inbounds Threads.@threads for i in 1:length(a)
-        for j in (i + 1):length(a)
-            C[i, j] = stoic(a[i], a[j]; kwargs...)
+        for j in (i + normalize):length(a) # The diagonal is 1 if normalized
+            C[i, j] = stoic(a[i], a[j]; normalize, kwargs...)
             C[j, i] = C[i, j]
         end
     end
@@ -320,10 +331,10 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 - `N`: Number of spikes to generate, or a [`SpikeTrain`](@ref) with that many spikes.
 - `α`: Shape parameter of the gamma distribution (the mean ISI divided by `θ`).
 - `θ`: Scale parameter of the gamma distribution (the variance of the ISIs divided by their
- mean).
+  mean).
 - `t0`: The initial time of the spike train, prior to the first sampled spike. Defaults to a
- random value drawn from a normal distribution with mean of 0 and standard deviation equal
- to the mean inter-spike interval.
+  random value drawn from a normal distribution with mean of 0 and standard deviation equal
+  to the mean inter-spike interval.
 
 # Returns
 - A [`SpikeTrain`](@ref) containing the generated spike times.

@@ -106,6 +106,12 @@ end
     )
     @test yc ≈ sin.(lookup(yc, 𝑡)) atol = 1.0e-3
 
+    # * B-splines take a degree and knots, Hermite splines their derivatives in a function
+    hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
+    for args in ((BSplineInterpolation, 3, :Average), (PCHIPInterpolation,), (hermite,))
+        @test resample(x, 0.25, args...) ≈ sin.(0:0.25:10) atol = 1.0e-2
+    end
+
     # * Multivariate (matrix)
     M = Timeseries(
         hcat(sin.(ts), cos.(ts), sinc.(ts)),
@@ -152,6 +158,14 @@ end
     yd_u = @test_nowarn resample(xu, td_u)
     @test lookup(yd_u, 𝑡) == lookup(td_u)
     @test ustripall(yd_u) ≈ sin.(ustrip.(lookup(yd_u, 𝑡))) atol = 1.0e-3
+
+    # * Targets in another unit
+    @test parent(resample(xu, Any[500u"ms", 1u"s"])) ≈ parent(yd_u)[2:3]
+    for target in (500u"ms", (0:500:8000)u"ms", 𝑡((0:500:8000)u"ms"))
+        ym = resample(xu, target)
+        @test ym isa RegularTimeseries
+        @test ym[1:17] ≈ yd_u
+    end
 end
 
 @testitem "Imputation" begin
@@ -170,6 +184,7 @@ end
     @test !any(isnan, parent(y))
     @test lookup(y, 𝑡) == lookup(x, 𝑡)
     @test y ≈ truth atol = 1.0e-2
+    @test impute(x, PCHIPInterpolation) ≈ truth atol = 1.0e-2
 
     # * missing values are filled (Union eltype)
     vm = Vector{Union{Missing, Float64}}(truth)
@@ -392,6 +407,11 @@ end
     @test_throws ArgumentError TimeseriesTools.interpolate(
         X, (LinearInterpolationDimension, BSplineInterpolationDimension)
     )
+
+    # * Targets in another unit
+    Xu = Timeseries([i + 10j for i in 0.0:5.0, j in 0.0:4.0], (0:5)u"ms", Dim{:depth}((0:4)u"mm"))
+    Yu = resample(Xu, ([0.001, 0.002]u"s", Dim{:depth}([0.003]u"m")), LinearInterpolationDimension)
+    @test parent(Yu) ≈ [31; 32;;]
 end
 
 @testitem "Downsampling keeps metadata" begin
