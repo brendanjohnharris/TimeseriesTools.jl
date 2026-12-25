@@ -319,7 +319,7 @@ end
     # A skipped segment does not count: the third one continues the first
     P = [Timeseries(collect(r), 0:0.1:(0.1 * (length(r) - 1))) for r in (-2:0.1:1, -3:0.1:-2, -3:0.1:3)]
     y = @test_logs (:warn, r"No matching phases") phasestitch(P, P; trim = 0)
-    @test maximum(abs, diff(parent(y))) < 0.15
+    @test maximum(abs, diff(parent(y))) < 0.15 && last(y) ≈ 3
     Q = (P[1], P[2], P[2], P[3])
     z = @test_logs (:warn, r"No matching phases") (:warn, r"No matching phases") phasestitch(Q, Q; trim = 0)
     @test z == y

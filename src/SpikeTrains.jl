@@ -201,7 +201,7 @@ function closeneighbours(
     ) where {T <: Number, S <: Number}
     I = Vector{Int64}()
     J = Vector{Int64}()
-    V = typeof(_spiketime(zero(T)) - _spiketime(zero(S)))[]
+    V = promote_type(typeof(_spiketime(zero(T)) - _spiketime(zero(S))), T, S)[]
     function f!(d, i, j)
         push!(V, d)
         push!(I, i)

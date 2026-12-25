@@ -233,6 +233,7 @@ end
     for range in (0, 1)
         @test TimeseriesTools.convolve(binned, 0.5; range)(1.5) ≈ TimeseriesTools.convolve(spiketrain(a), 0.5; range)(1.5) > 0
     end
+    @test TimeseriesTools.convolve(binned, 2.0)(3.0) ≈ sum(TimeseriesTools.normal(2.0).(3.0 .- a))
 end
 
 @testitem "Spike spectra on short and two-sided grids" begin
@@ -264,6 +265,7 @@ end
     using Unitful
     @test stoic(Int8[-100], Int8[100]; σ = 100) ≈ exp(-1)
     @test closeneighbours(Int8[-100], Int8[100]; Δt = 200)[1, 1] == 200
+    @test closeneighbours(Real[1], Real[1.5]; Δt = 1)[1, 1] == 0.5
     @test closeneighbours(Int8[127], Int8[117]; Δt = Int8(10))[1, 1] == 10
     @test iszero(closeneighbours(Float32[1.0e8], Float32[1.0e8 + 8]; Δt = 5.0f0)[1, 1])
     @test closeneighbours(spiketrain([1.0]u"s"), spiketrain([1001]u"ms"); Δt = 5u"ms")[1, 1] ≈ 1u"ms"
