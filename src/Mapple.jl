@@ -442,7 +442,7 @@ export mapple_residuals, mapple_loss, rsquared, vcov, stderror, freelabels
     freelabels(m::MAPPLE, spectrum; fix = nothing)
 
 Labels of the parameters a fit actually searched, in the row/column order of [`vcov`](@ref). The
-complement of [`_held`](@ref): every other parameter was held, so it carries no uncertainty.
+complement of `_held`: every other parameter was held, so it carries no uncertainty.
 """
 function freelabels(m::MAPPLE, spectrum::AbstractDimVector; fix = nothing)
     log_f = map(log10, lookup(spectrum, 1))

@@ -51,7 +51,7 @@ Lowpass filter `x` below `pass`. As [`bandpass`](@ref), but with a single corner
 lowpass(x::AbstractTimeseries) = x
 
 """
-    timescale(x::UnivariateTimeseries; method = :ac_crossing)
+    timescale(x::UnivariateRegular; method = :ac_crossing)
 
 The first downward zero crossing of the autocorrelation in time units, or the
 first upward crossing if lag one is negative. Returns `NaN` without a crossing.

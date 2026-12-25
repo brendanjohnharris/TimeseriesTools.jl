@@ -206,7 +206,7 @@ The function applies a bandpass filter to both time series, computes the phase u
 - `kwargs...`: Additional keyword arguments to be passed to the `_phasestitch` function.
 
 # Returns
-- A tuple containing the stitched time series and the stitched phase.
+- The stitched time series.
 
 """
 function phasestitch(a::UnivariateTimeseries, b::UnivariateTimeseries, pass; kwargs...)
@@ -227,7 +227,7 @@ phase of the last retained segment. Warn and skip a segment if no phase matches.
 - `X`: A tuple or vector of univariate time series.
 - `P`: Optional. The phase information of the time series. If not provided, it will be calculated using the Hilbert transform.
 - `tol`: Optional. The tolerance for matching phases. Default is 0.05.
-- `trim`: Optional. The fraction of samples discarded at each interface to suppress Hilbert edge effects. Default is 0.1.
+- `trim`: Optional. The fraction of samples discarded at both ends of every series to suppress Hilbert edge effects. Default is 0.1.
 
 ## Returns
 - A single univariate time series obtained by stitching together the input time series.

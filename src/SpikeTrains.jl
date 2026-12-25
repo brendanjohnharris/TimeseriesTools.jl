@@ -60,7 +60,7 @@ recording is taken to last from the first to the last spike of either train, plu
 - `sttc::Real`: The STTC value.
 
 # References
-    [1] [Cutts & Eglen 2014](https://doi.org/10.1523%2FJNEUROSCI.2767-14.2014)
+[1] [Cutts & Eglen 2014](https://doi.org/10.1523%2FJNEUROSCI.2767-14.2014)
 """
 function sttc(a, b; Δt = eltype(a) <: Quantity ? 0.025u"s" : 0.025, τ = 0)
     issorted(a) || throw(ArgumentError("first spike train `a` must be sorted"))
@@ -331,10 +331,10 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 - `N`: Number of spikes to generate, or a [`SpikeTrain`](@ref) with that many spikes.
 - `α`: Shape parameter of the gamma distribution (the mean ISI divided by `θ`).
 - `θ`: Scale parameter of the gamma distribution (the variance of the ISIs divided by their
- mean).
+  mean).
 - `t0`: The initial time of the spike train, prior to the first sampled spike. Defaults to a
- random value drawn from a normal distribution with mean of 0 and standard deviation equal
- to the mean inter-spike interval.
+  random value drawn from a normal distribution with mean of 0 and standard deviation equal
+  to the mean inter-spike interval.
 
 # Returns
 - A [`SpikeTrain`](@ref) containing the generated spike times.
