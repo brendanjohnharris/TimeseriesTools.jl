@@ -15,7 +15,7 @@
 
     # :schild is proportional to a single periodogram, and leaves the spike times untouched
     st = collect(times(t))
-    P = spikefft(freqs(p), st, Val(:schild))
+    P = abs2.(spikefft(freqs(p), st, Val(:schild)))
     r = vec(p) ./ P
     @test all(r .≈ first(r))
     @test st == times(t)
@@ -194,7 +194,7 @@ end
 @testitem "convolve: no spikes within range gives zero" begin
     import TimeseriesTools: Timeseries
     t = Timeseries(trues(3), [1.0, 2.0, 3.0])
-    g = convolve(t, 0.1; range = 0.5)
+    g = TimeseriesTools.convolve(t, 0.1; range = 0.5)
     @test g(10.0) == 0.0
     @test g(2.0) > 0
 end

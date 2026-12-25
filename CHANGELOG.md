@@ -3,7 +3,12 @@
 All notable changes to TimeseriesTools.jl.
 
 
-## v0.9.1 (2026-12-25)
+## v0.10.0 (2026-12-25)
+
+Breaking:
+
+- `convolve` is no longer exported: it clashed with `Distributions.convolve`, which `DistributionsExt` users load. Call `TimeseriesTools.convolve`.
+- `spikefft` returns the complex Fourier transform of the spike times rather than the periodogram.
 
 Fixed:
 

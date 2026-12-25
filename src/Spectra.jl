@@ -201,9 +201,7 @@ function spikefft(t::AbstractVector, ::Val{:schild})
     # AN EFFICIENT METHOD FOR THE FOURIER TRANSFORM OF A NEURONAL  SPIKE  TRAIN
     # Schild 1982
     @debug "Calculating spike FFT using :schild method"
-    t = t .- minimum(t)
-    T = maximum(t)
-    return f -> (sum(cos.(2π * f .* t))^2 + sum(sin.(2π * f .* t))^2) / T
+    return f -> complex(sum(cos.(2π * f .* t)), -sum(sin.(2π * f .* t)))
 end
 
 spikefft(fs, t::AbstractVector, method) = spikefft(t, method).(fs)
@@ -212,10 +210,10 @@ spikefft(fs, t::AbstractVector, method) = spikefft(t, method).(fs)
     spikefft(fs, t::SpikeTrain, method = :schild)
     spikefft(fs, t::AbstractVector, ::Val{:schild})
 
-Periodogram of a spike train at the frequencies `fs`: `|∑ₖ exp(-2πi f tₖ)|² / T` over the spike
-times `tₖ`, where `T` is the time from the first spike to the last. Computed directly from the
-spike times rather than from a binned signal (Schild, 1982). Returns a [`Spectrum`](@ref) for a
-`SpikeTrain`, or a vector for a vector of spike times.
+Fourier transform of a spike train at the frequencies `fs`: the sum of `exp(-2πi f tₖ)` over
+spike times `tₖ`, computed directly from the spike times rather than from a binned signal
+(Schild, 1982). Returns a complex [`Spectrum`](@ref) for a `SpikeTrain`, or a vector for a
+vector of spike times. `abs2` of the result, divided by the duration, is the periodogram.
 """
 function spikefft(fs, t::SpikeTrain, method = :schild)
     isempty(findfirst(t)) && error("Spike train contains no spikes")
@@ -243,7 +241,7 @@ function _energyspectrum(
         S̄ = abs.(rfft(ρ))
         @assert length(S̄) == nfft
     else
-        S̄ = abs.(spikefft(frange, x[x], method)) # already a power
+        S̄ = abs.(spikefft(frange, x[x], method)) .^ 2
     end
 
     # Normalize the energy spectrum to obey Parseval's theorem

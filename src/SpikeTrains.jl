@@ -1,14 +1,14 @@
 using SparseArrays
 using Random
-export spikefft, sttc, convolve, closeneighbours, stoic, pointprocess!, gammarenewal!,
+export spikefft, sttc, closeneighbours, stoic, pointprocess!, gammarenewal!,
     gammarenewal, fano_factor
 
 normal(σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* x .^ 2 ./ σ^2)
 normal(μ, σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* (x .- μ) .^ 2 ./ (σ^2))
 npi(σ) = normal(sqrt(2) * σ) # The integral of the product of two gaussians with separation `x` and equal variance σ²
 """
-    convolve(t::SpikeTrain; kernel::Function, range = 0.0)
-    convolve(t::SpikeTrain, p; kernel = normal, kwargs...)
+    TimeseriesTools.convolve(t::SpikeTrain; kernel::Function, range = 0.0)
+    TimeseriesTools.convolve(t::SpikeTrain, p; kernel = normal, kwargs...)
 
 Convolve a spike train with `kernel`, returning a function `f(x)` that evaluates the smoothed
 spike density at time `x` (the sum of `kernel` centred on each spike). The second form builds the
