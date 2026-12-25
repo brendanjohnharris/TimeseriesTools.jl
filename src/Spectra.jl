@@ -136,11 +136,11 @@ See [`_energyspectrum`](@ref).
 
 For spikes, supply a range with finite nonzero spacing or a pair of spacing and
 upper frequency. The default multiplies the periodogram by the squared Fourier
-amplitude of a Gaussian of width 0.005 (5 ms for unitful times). A function
-computes the overlap with a shifted train on a sampled lag grid. Both require
-a range starting at zero. Use `method = :schild` for the unsmoothed periodogram
-on other grids. Normalization counts missing mirror frequencies and gives the
-number of spikes as integrated energy. A band of spectral zeros returns zeros.
+amplitude of a Gaussian of width 0.005 (5 ms for unitful times). Use
+`method = :schild` for the periodogram alone. A function computes the overlap with
+a shifted train on a sampled lag grid, and requires a range starting at zero.
+Normalization counts missing mirror frequencies and gives the number of spikes
+as integrated energy. A band of spectral zeros returns zeros.
 """
 function energyspectrum(x, args...; kwargs...)
     return dropdims(
@@ -254,12 +254,12 @@ function _energyspectrum(
     df = abs(step(frange))
     nfft = length(frange)
     nfft > 0 && isfinite(df) && !iszero(df) || throw(ArgumentError("expected a nonempty range with finite nonzero spacing"))
-    method === :schild || iszero(first(frange)) || throw(ArgumentError("the frequencies must start at 0, unless `method = :schild`"))
 
     u = unit(eltype(t))
     n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1) * u; kwargs...)
     σ = eltype(t) <: Quantity ? 0.005u"s" : 0.005
     if method isa Function
+        iszero(first(frange)) || throw(ArgumentError("the frequencies must start at 0 for an overlap function"))
         first(times(x)) > last(times(x)) && (x = reverse(x))
         m = max(2nfft - 1, ceil(Int, 2 / uconvert(NoUnits, σ * df))) # Resolve narrow overlaps even at low frequencies
         τs = (-(m ÷ 2):((m - 1) ÷ 2)) ./ (m * df)

@@ -10,7 +10,6 @@ Breaking:
 - `convolve` is no longer exported: it clashed with `Distributions.convolve`, which `DistributionsExt` users load. Call `TimeseriesTools.convolve`.
 - `spikefft` returns the complex Fourier transform of the spike times rather than the periodogram.
 - `sttc` divides the time tiled by each train by one recording time, from the first to the last spike of both trains together, plus `Δt` at each end. Before, each train had its own, which gave too low a coefficient for sparse or bursty trains. In 3000 pairs of independent trains of 500 spikes each over 100 s, the median absolute change was 0.00037 and the largest was 0.00284.
-- The default spectrum of a spike train throws an `ArgumentError` for frequencies that do not start at 0. Before, it returned the values for the frequencies from 0. `method = :schild` accepts any.
 - `findpeaks(x; strict = false)` skips `NaN` and `missing` values as if they were not there.
 
 Fixed:
@@ -33,6 +32,7 @@ Fixed:
 - `spikefft` shifted the spike-time vector it was given in place.
 - `spikefft` threw for a `SpikeTrain` and a single frequency.
 - The default spectrum of a spike train is now exact. Its shape used to depend on the frequency range and spacing. For 200 random spikes over 10 s on `0:0.1:10`, the correlation with the exact spectrum at positive frequencies was 0.2 to 0.4.
+- The default spectrum of a spike train gave the values for the frequencies from 0 if the range starts elsewhere. It now accepts any range. A custom overlap function throws an `ArgumentError` for a range that does not start at 0.
 - `method = :schild` counted some frequencies twice when the range included both positive and negative frequencies.
 - The spectrum of a spike train dropped the last of an odd number of frequencies. With the default method, the frequencies were also too high by a factor of 1 + 1/(2n - 2) for n frequencies, and with `method = :schild` the energy was too high if the frequencies do not start at 0.
 - The spectrum of a spike train with units had the wrong unit (with times in s, energy in s⁻² and power in s⁻³), and the default method threw an error. Energy now has the unit of time, and power none.

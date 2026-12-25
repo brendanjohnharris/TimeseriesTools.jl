@@ -48,11 +48,13 @@ end
 
     for fs in (0:0.1:1, 0:0.1:0.9, 0.5:0.1:1.4)
         @test energyspectrum(x, fs; method = :schild) ≈ 4P.(fs) ./ energy(P.(fs), fs)
+        g = P.(fs) .* exp.(-(0.01π .* fs) .^ 2) # Gaussians of width 0.005
+        @test energyspectrum(x, fs) ≈ 4g ./ energy(g, fs)
     end
     fs = 0:0.1:10
     G = P.(fs) .* exp.(-(0.1π .* fs) .^ 2) # Gaussians of width 0.05
     @test energyspectrum(x, fs; method = stoic(; σ = 0.05)) ≈ 4G ./ energy(G, fs) rtol = 1.0e-3
-    @test_throws ArgumentError energyspectrum(x, 0.5:0.1:1.4)
+    @test_throws ArgumentError energyspectrum(x, 0.5:0.1:1.4; method = stoic(; σ = 0.05))
 
     fs = 0:0.1:1
     @test parent(energyspectrum(X, fs * u"Hz")) ≈ parent(energyspectrum(x, fs)) * u"s"
@@ -244,9 +246,9 @@ end
     expected = 2G ./ ((2sum(G) - G[1]) * step(f))
     @test parent(energyspectrum(x, f)) ≈ expected
     @test all(iszero, powerspectrum(spiketrain(Float64[]), f))
-    @test sum(energyspectrum(x, -1.0:0.5:1; method = :schild)) * 0.5 ≈ 2
-    @test all(iszero, energyspectrum(x, 0.5:1.0:1.5; method = :schild))
     for method in (:schild, :gaussian)
+        @test sum(energyspectrum(x, -1.0:0.5:1; method)) * 0.5 ≈ 2
+        @test all(iszero, energyspectrum(x, 0.5:1.0:1.5; method))
         @test_throws ArgumentError energyspectrum(x, 0:0.1:-1; method)
         @test_throws ArgumentError energyspectrum(x, range(0.0; step = 0.0, length = 1); method)
         b = Timeseries(Bool[1, 0, 1], 2:-1:0)
