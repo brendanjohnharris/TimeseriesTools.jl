@@ -95,6 +95,16 @@ end
     @test median(ustrip.(f[100:(end - 100)])) ≈ 10 rtol = 1.0e-3
 end
 
+@testitem "DSPExt: isoamplitude is in phase with its input" begin
+    using DSP, Unitful
+    ts = 0:0.01:10
+    x = Timeseries((1 .+ ts) .* cos.(2π .* ts), ts * u"s") * u"V"
+    y = isoamplitude(x)
+    @test parent(y)[100:900] ≈ cos.(2π .* ts[100:900]) rtol = 1.0e-2
+    @test isoamplitude(Timeseries(parent(x) .* [1 -2], times(x), Var(1:2))) ≈ parent(y) .* [1 -1]
+    @test all(iszero, isoamplitude(Timeseries(zeros(100), 1:100)))
+end
+
 @testitem "DSPExt: filters convert units" begin
     using DSP, Unitful
     ts = 0:0.001:4

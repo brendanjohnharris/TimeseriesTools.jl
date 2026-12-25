@@ -68,9 +68,8 @@ function phasestitch end
 """
     isoamplitude(x; dims = 1)
 
-Strip the amplitude from `x`, keeping only its phase: `sin` of the analytic phase, so the result
-oscillates over `[-1, 1]` with the same instantaneous phase as `x`. Provided by `DSPExt` (loaded
-with `using DSP`).
+Strip the amplitude from `x`, keeping only its phase: `cos` of the analytic phase, so the result
+oscillates over `[-1, 1]` in phase with `x`. Provided by `DSPExt` (loaded with `using DSP`).
 """
 function isoamplitude end
 

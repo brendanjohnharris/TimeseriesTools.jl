@@ -144,7 +144,7 @@ function lowpass(x::RegularTimeseries, pass::Number; kwargs...)
 end
 
 ## Other utilities
-TimeseriesTools.isoamplitude(x::AbstractVector) = sin.(hilbert(x) .|> angle)
+TimeseriesTools.isoamplitude(x::AbstractVector) = real.(sign.(hilbert(ustrip.(x)))) # cos of the phase; 0 for silence
 function TimeseriesTools.isoamplitude(x::AbstractArray; dims = 1)
     return mapslices(TimeseriesTools.isoamplitude, x; dims)
 end
