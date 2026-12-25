@@ -19,10 +19,10 @@ end
 
 function gammarenewal!(
         spikes::AbstractVector, α, θ;
-        t0 = randn(Random.default_rng()) * α * θ, kwargs...
+        rng = Random.default_rng(), t0 = randn(rng) * α * θ, kwargs...
     )
     D = Gamma(α, θ)
-    return pointprocess!(spikes, D; t0, kwargs...)
+    return pointprocess!(spikes, D; rng, t0, kwargs...)
 end
 
 function gammarenewal(N, args...; kwargs...)
@@ -30,10 +30,6 @@ function gammarenewal(N, args...; kwargs...)
     gammarenewal!(spikes, args...; kwargs...)
     return spiketrain(spikes)
 end
-function gammarenewal(spikes::SpikeTrain, args...; kwargs...)
-    t = collect(times(spikes))
-    gammarenewal!(t, args...; kwargs...)
-    return SpikeTrain(t)
-end
+gammarenewal(x::SpikeTrain, args...; kwargs...) = gammarenewal(count(x), args...; kwargs...)
 
 end # module

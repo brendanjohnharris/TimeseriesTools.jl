@@ -30,7 +30,7 @@ function findpeaks(
     _pks, vals = findmaxima(x, w)
     pks, proms = peakproms(_pks, x; min = minprom, max = maxprom, strict)
     if !isempty(pks)
-        pks, widths, leftedge, rightedge = peakwidths(pks, x, proms)
+        pks, widths, leftedge, rightedge = peakwidths(pks, x, proms; strict)
         leftedge = [only(lookup(x))[ceil(Int, l)] for l in leftedge]
         rightedge = [only(lookup(x))[floor(Int, r)] for r in rightedge]
     else
@@ -42,9 +42,10 @@ function findpeaks(
     proms = set(vals, proms)
     widths = set(vals, [l .. r for (l, r) in zip(leftedge, rightedge)])
     if !isnothing(N)
-        ps = sortperm(proms; rev = true)
-        vals = vals[ps[1:N]]
-        widths = widths[ps[1:N]]
+        ps = first(sortperm(proms; rev = true), N) # fewer than N if there are fewer peaks
+        vals = vals[ps]
+        proms = proms[ps]
+        widths = widths[ps]
     end
     return vals, proms, widths
 end
@@ -59,7 +60,7 @@ function findpeaks(x::DimensionalData.AbstractDimArray, args...; dims = 1, kwarg
             ),
         ],
     ]
-    P = findpeaks.(eachslice(x; dims = _dims); kwargs...)
+    P = findpeaks.(eachslice(x; dims = _dims), args...; kwargs...)
     return [getindex.(P, i) for i in 1:3] # vals, proms, widths
 end
 
@@ -113,25 +114,28 @@ _default_lags(x::AbstractVector) = range(1, length(x) - Int(length(x) ÷ 2), ste
 _default_lags(x::AbstractMatrix) = range(1, size(x, 1) - Int(size(x, 1) ÷ 2), step = 1)
 
 """
-    madev(x, lags = 1:(length(x) ÷ 2); p = 1)
+    madev(x, lags = 1:cld(size(x, 1), 2); p = 1)
 
 Mean absolute deviation of `x` at each of `lags`: the `p`-norm of `x[k+1:n] - x[1:n-k]`, divided by
-the number of pairs. For a `RegularTimeseries` the lags are given in time units and the result is
-returned as a `Timeseries` indexed by lag.
+the number of pairs. For a `RegularTimeseries` the lags are given in time units (by default, the
+same lags multiplied by the sampling period) and the result is returned as a `Timeseries` indexed by
+lag.
 
 Unlike the mean-squared displacement this is finite for heavy-tailed processes, since it does not
-rely on a variance: for a Lévy process with `α < 2` the MSD diverges while `madev` does not. Lags
-must be sorted; a lag at or beyond the length of `x` contributes `0`.
+rely on a variance: for a Lévy process with `1 < α < 2` the MSD diverges while `madev` does not. Lags
+must be sorted and not negative; a lag at or beyond the length of `x` contributes `0`.
 """
 function madev(x::AbstractVector, lags = _default_lags(x); p = 1)
     if !issorted(lags)
         throw(ArgumentError("Lags must be sorted"))
     end
+    any(<(0), lags) && throw(ArgumentError("Lags must not be negative"))
+    x = float.(x) # The differences of unsigned integers would wrap around
     l = length(x)
     result = similar(x, length(lags))
     @inbounds for (i, k) in enumerate(lags)
         if k >= l
-            result[i] = 0.0
+            result[i] = zero(eltype(result))
         else
             n_pairs = l - k
             x1 = @view x[1:n_pairs]           # x[1:n-k]
@@ -143,11 +147,11 @@ function madev(x::AbstractVector, lags = _default_lags(x); p = 1)
     return result
 end
 
-function madev(x::UnivariateRegular, _lags = _default_lags(x); kwargs...)
+function madev(x::UnivariateRegular, _lags = _default_lags(x) .* samplingperiod(x); kwargs...)
     lags = round.(Int, _lags ./ samplingperiod(x))
     return Timeseries(madev(parent(x), lags; kwargs...), _lags)
 end
-function madev(x::MultivariateRegular, _lags = _default_lags(x); kwargs...)
+function madev(x::MultivariateRegular, _lags = _default_lags(x) .* samplingperiod(x); kwargs...)
     lags = round.(Int, _lags ./ samplingperiod(x))
     d = dims(x)[2:end]
     m = mapslices(x -> madev(x, lags; kwargs...), parent(x); dims = 1)

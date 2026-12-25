@@ -13,6 +13,14 @@
     @test (2 * sum(e[2:end]) + e[1]) * fs[1] ≈ sum(t)
     p = @test_nowarn powerspectrum(t, fs; method = :schild)
 
+    # :schild is proportional to a single periodogram, and leaves the spike times untouched
+    st = collect(times(t))
+    P = abs2.(spikefft(freqs(p), st, Val(:schild)))
+    r = vec(p) ./ P
+    @test all(r .≈ first(r))
+    @test st == times(t)
+    @test_throws "no spikes" spikefft(freqs(p), Timeseries(falses(3), 1:3))
+
     # Test this returns an identical result for spikes measured at regular intervals
     x = Timeseries(zeros(length(ts)), ts)
     x[𝑡(Near(times(t)))] .= 1.0 / sqrt(samplingperiod(x))
@@ -177,10 +185,19 @@ end
 #     f
 # end
 
+@testitem "gammarenewal from a spike train" begin
+    using Distributions, Random
+    x = gammarenewal(spiketrain([1, 2, 4]), 2, 0.5)
+    @test x isa SpikeTrain
+    @test length(x) == 3
+    a, b = (gammarenewal(3, 2, 0.5; rng = Xoshiro(1)) for _ in 1:2)
+    @test times(a) == times(b)
+end
+
 @testitem "convolve: no spikes within range gives zero" begin
     import TimeseriesTools: Timeseries
     t = Timeseries(trues(3), [1.0, 2.0, 3.0])
-    g = convolve(t, 0.1; range = 0.5)
+    g = TimeseriesTools.convolve(t, 0.1; range = 0.5)
     @test g(10.0) == 0.0
     @test g(2.0) > 0
 end

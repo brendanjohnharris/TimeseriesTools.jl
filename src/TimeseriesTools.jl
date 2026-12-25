@@ -121,11 +121,11 @@ time x frequency x variable array. Data held on a GPU stays there.
 """
 function waveletspectrogram end
 """
-    msdist(x, lags = 0:(length(x) - 1))
+    msdist(x, lags = 0:(size(x, 1) - 1))
 
 Mean-squared displacement of `x` over `lags`, computed by FFT. Provided by
-`AutocorrelationsExt` (loaded with `using Autocorrelations`). For a `RegularTimeseries` the result
-is a `Timeseries` indexed by lag in time units.
+`AutocorrelationsExt` (loaded with `using Autocorrelations`). `lags` are counted in samples; for a
+`RegularTimeseries` the result is a `Timeseries` indexed by lag in time units.
 
 The MSD relies on a variance and so diverges for heavy-tailed processes; see [`madev`](@ref) for an
 alternative that stays finite.

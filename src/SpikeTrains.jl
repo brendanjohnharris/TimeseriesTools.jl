@@ -1,18 +1,18 @@
 using SparseArrays
 using Random
-export spikefft, sttc, convolve, closeneighbours, stoic, pointprocess!, gammarenewal!,
+export spikefft, sttc, closeneighbours, stoic, pointprocess!, gammarenewal!,
     gammarenewal, fano_factor
 
 normal(σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* x .^ 2 ./ σ^2)
 normal(μ, σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* (x .- μ) .^ 2 ./ (σ^2))
 npi(σ) = normal(sqrt(2) * σ) # The integral of the product of two gaussians with separation `x` and equal variance σ²
 """
-    convolve(t::SpikeTrain; kernel::Function, range = 0.0)
-    convolve(t::SpikeTrain, p; kernel = normal, kwargs...)
+    TimeseriesTools.convolve(t::SpikeTrain; kernel::Function, range = 0.0)
+    TimeseriesTools.convolve(t::SpikeTrain, p; kernel = normal, kwargs...)
 
 Convolve a spike train with `kernel`, returning a function `f(x)` that evaluates the smoothed
 spike density at time `x` (the sum of `kernel` centred on each spike). The second form builds the
-kernel from a single parameter `p` (e.g. `convolve(t, σ)` for a Gaussian of width `σ`). A positive
+kernel from a single parameter `p` (e.g. `TimeseriesTools.convolve(t, σ)` for a Gaussian of width `σ`). A positive
 `range` restricts each evaluation to spikes within `range` of `x`, which is faster when the kernel
 decays quickly.
 """
@@ -42,7 +42,8 @@ end
 """
     sttc(a, b; Δt = 0.025)
 
-The spike-time tiling coefficient, a measure of correlation between spike trains [1].
+The spike-time tiling coefficient, a measure of correlation between spike trains [1]. The
+recording is taken to last from the first to the last spike of either train, plus `Δt` on both sides.
 
 # Arguments
 - `a::Vector{<:Real}`: A sorted vector of spike times.
@@ -62,22 +63,11 @@ function sttc(a, b; Δt = 0.025)
     if isempty(a) || isempty(b)
         return 0.0
     end
+    a, b = 1.0 .* a, 1.0 .* b # Smaller types could round or overflow
 
-    Ta = 0
-    ext = 0
-    for _a in a
-        Ta += min(_a + Δt - ext, 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
-        ext = _a + Δt
-        # Assume the first and last spikes with their overhanging windows are negligible
-    end
-    Ta = Ta / (last(a) - first(a) + 2 * Δt)
-    Tb = 0
-    ext = 0
-    for _b in b
-        Tb += min(_b + Δt - ext, 2 * Δt)
-        ext = _b + Δt
-    end
-    Tb = Tb / (last(b) - first(b) + 2 * Δt)
+    T = max(last(a), last(b)) - min(first(a), first(b)) + 2 * Δt # Duration of the recording
+    Ta = tiledtime(a, Δt) / T
+    Tb = tiledtime(b, Δt) / T
 
     i = 1 # Keep track of which spikes are behind us
     Na = 0
@@ -85,7 +75,7 @@ function sttc(a, b; Δt = 0.025)
         while _a > b[i] + Δt && i < length(b)
             i += 1
         end
-        if b[i] - Δt < _a ≤ b[i] + Δt
+        if b[i] ≤ _a + Δt && _a ≤ b[i] + Δt
             Na += 1
         end
     end
@@ -95,20 +85,33 @@ function sttc(a, b; Δt = 0.025)
         while _b > a[i] + Δt && i < length(a)
             i += 1
         end
-        if a[i] - Δt < _b ≤ a[i] + Δt
+        if a[i] ≤ _b + Δt && _b ≤ a[i] + Δt
             Nb += 1
         end
     end
     Pa = Na / length(a)
     Pb = Nb / length(b)
-    return 0.5 * ((Pa - Tb) / (1 - Pa * Tb) + (Pb - Ta) / (1 - Pb * Ta))
+    f(P, T) = P * T == 1 ? 1.0 : (P - T) / (1 - P * T) # 0/0 counts as 1, as in Elephant
+    return 0.5 * (f(Pa, Tb) + f(Pb, Ta))
 end
+
+# Time that lies in at least one of the windows `t .± Δt`
+function tiledtime(t, Δt)
+    T = 2 * Δt
+    for i in 2:length(t)
+        T += min(t[i] - t[i - 1], 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
+    end
+    return T
+end
+
+_spiketimes(x::UnivariateTimeseries) = times(x)
+_spiketimes(x::UnivariateSpikeTrain) = spiketimes(x) # `false` entries are not spikes
 
 function sttc(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwargs...)
     if τ != 0.0
         b = 𝒯(τ)(b)
     end
-    return sttc(times(a), times(b); kwargs...)
+    return sttc(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 sttc(; kwargs...) = (x, y) -> sttc(x, y; kwargs...)
 function sttc(
@@ -119,7 +122,8 @@ function sttc(
         sttc(x, y; kwargs...)
     end
 end
-function sttc(a::AbstractVector{<:AbstractVector}; kwargs...)
+function sttc(a::AbstractVector{<:AbstractVector}; τ = 0.0, kwargs...)
+    τ == 0.0 || return sttc(a, a; τ, kwargs...) # Not symmetric
     T = typeof(sttc(first(a), first(a); kwargs...))
     C = ones(T, length(a), length(a))
     @inbounds Threads.@threads for i in 1:length(a)
@@ -235,7 +239,7 @@ function stoic(a::UnivariateTimeseries, b::UnivariateTimeseries; τ = 0.0, kwarg
     if τ != 0.0
         b = 𝒯(τ)(b)
     end
-    return stoic(times(a), times(b); kwargs...)
+    return stoic(_spiketimes(a), _spiketimes(b); kwargs...)
 end
 stoic(; kwargs...) = (x, y) -> stoic(x, y; kwargs...)
 
@@ -247,7 +251,8 @@ function stoic(
         stoic(x, y; kwargs...)
     end
 end
-function stoic(a::AbstractVector{<:AbstractVector}; kwargs...)
+function stoic(a::AbstractVector{<:AbstractVector}; τ = 0.0, kwargs...)
+    τ == 0.0 || return stoic(a, a; τ, kwargs...) # Not symmetric
     T = typeof(stoic(first(a), first(a); kwargs...))
     C = ones(T, length(a), length(a))
     @inbounds Threads.@threads for i in 1:length(a)
@@ -288,7 +293,7 @@ Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 function pointprocess! end
 
 """
-    gammarenewal!(spikes, α, θ; t0 = randn() * α / θ, kwargs...)
+    gammarenewal!(spikes, α, θ; rng = Random.default_rng(), t0 = randn(rng) * α * θ, kwargs...)
 
 Generate a sequence of gamma-distributed renewal spikes in place.
 
@@ -299,7 +304,7 @@ Arguments:
 - `α`: The shape parameter of the gamma distribution.
 - `θ`: The scale parameter of the gamma distribution.
 - `t0`: The initial time of the spike train. Defaults to a random value drawn from a normal
-  distribution with mean of 0 and standard deviation equal to the mean firing rate.
+  distribution with mean of 0 and standard deviation equal to the mean inter-spike interval.
 - `kwargs...`: Additional keyword arguments to be passed to [`pointprocess!`](@ref).
 """
 function gammarenewal! end
@@ -312,13 +317,13 @@ Generate a spike train with inter-spike intervals drawn from a Gamma process.
 Requires `Distributions` to be loaded (provided by `DistributionsExt`).
 
 # Arguments
-- `N`: Number of spikes to generate.
-- `α`: Shape parameter of the gamma distribution (equivalent to the mean ISI divided by the
- Fano factor).
-- `θ`: Scale parameter of the gamma distribution (equivalent to the Fano factor).
+- `N`: Number of spikes to generate, or a [`SpikeTrain`](@ref) with that many spikes.
+- `α`: Shape parameter of the gamma distribution (the mean ISI divided by `θ`).
+- `θ`: Scale parameter of the gamma distribution (the variance of the ISIs divided by their
+ mean).
 - `t0`: The initial time of the spike train, prior to the first sampled spike. Defaults to a
  random value drawn from a normal distribution with mean of 0 and standard deviation equal
- to the mean firing rate.
+ to the mean inter-spike interval.
 
 # Returns
 - A [`SpikeTrain`](@ref) containing the generated spike times.

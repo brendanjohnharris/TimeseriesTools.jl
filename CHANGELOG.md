@@ -3,6 +3,34 @@
 All notable changes to TimeseriesTools.jl.
 
 
+## v0.10.0 (2026-12-25)
+
+Breaking:
+
+- `convolve` is no longer exported: it clashed with `Distributions.convolve`, which `DistributionsExt` users load. Call `TimeseriesTools.convolve`.
+- `spikefft` returns the complex Fourier transform of the spike times rather than the periodogram.
+- `sttc` divides the time tiled by each train by one recording time, from the first to the last spike of both trains together. Before, each train had its own, which gave too low a coefficient for sparse or bursty trains. Every coefficient changes, by at most 0.002 for two independent 5 Hz trains over 100 s.
+
+Fixed:
+
+- `sttc` measured the window of the first spike from time 0, which could give a wrong coefficient for a train whose first spike comes before `Δt`, for instance at a negative time.
+- `sttc` returned `NaN` if the windows of the spikes cover all of the time, as for two identical bursts (now 1), and counted spikes exactly `Δt` apart for only one of the two trains. It now accepts times with units.
+- `sttc`, `stoic`, and with them the default spectrum of a spike train, counted the `false` entries of a binned spike train as spikes.
+- `sttc(xs; τ)` and `stoic(xs; τ)` of several trains gave a symmetric matrix with ones on the diagonal, which only holds for `τ = 0`.
+- `findpeaks(X, w)` ignored the window `w` for arrays of more than one dimension.
+- `findpeaks(x; N)` returned the prominences of all peaks rather than of the `N` most prominent, and threw a `BoundsError` if there were fewer than `N` peaks.
+- `findpeaks(x; strict = false)` threw an `InexactError` if a `NaN` interrupts the flank of a peak.
+- `powerspectrum(x::SpikeTrain, frange; method = :schild)` returned the periodogram squared; it is now proportional to the periodogram.
+- `energyspectrum(x, f_min)` and `powerspectrum(x, f_min)` dropped the unit of `f_min`: `0.1u"Hz"` counted as 0.1 per ms if the times are in ms. The unit is now converted, and `0u"Hz"` no longer throws.
+- `spikefft` shifted the spike-time vector it was given in place.
+- `madev` used 1, 2, 3, ... time units as its default lags, whatever the sampling period: lags longer than the series gave 0, and lags between samples were rounded. On a unitful time axis, the default lags threw an error. They are now multiples of the sampling period.
+- `madev` threw an `InexactError` for integers, gave wrong values for unsigned integers, and read outside the data for negative lags, which now throw an `ArgumentError`.
+- `instantaneousfreq` threw a `DimensionError` on a unitful time axis, and an `ArgumentError` for more than one channel.
+- `gammarenewal(x::SpikeTrain, α, θ)` threw a `MethodError`; it now returns a train with as many spikes as `x`.
+- `gammarenewal` drew the initial time from the global random number generator, even if given an `rng`.
+- `ComplexityMeasuresExt` defined an `allprobabilities_and_outcomes` method that called an undefined `decompose`, and so always threw; removed.
+
+
 ## v0.9.0 (2026-09-20)
 
 Breaking:

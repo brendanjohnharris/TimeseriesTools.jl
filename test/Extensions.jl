@@ -86,6 +86,15 @@ end
     # autocor(x[ 𝑡(1:10000)] |> collect, [10])[1]
 end
 
+@testitem "DSPExt: instantaneousfreq on a unitful time axis" begin
+    using DSP, Unitful, Statistics
+    t = (0:0.001:2)u"s"
+    x = Timeseries(sin.(2π * 10 .* ustrip.(t)), t)
+    f = instantaneousfreq(x)
+    @test unit(eltype(f)) == u"s^-1"
+    @test median(ustrip.(f[100:(end - 100)])) ≈ 10 rtol = 1.0e-3
+end
+
 @testitem "ContinuousWaveletsExt" begin
     import TimeseriesTools: Timeseries
     using ContinuousWavelets, CUDA, BenchmarkTools

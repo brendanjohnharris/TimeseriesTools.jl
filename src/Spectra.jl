@@ -16,8 +16,9 @@ function _periodogram(
         kwargs...
     )
     n = length(x)
+    fs isa Quantity && f_min isa Quantity && (f_min = uconvert(unit(fs), f_min))
     validfreqs = rfftfreq(n, fs)
-    if f_min == 0
+    if iszero(f_min)
         f_min = validfreqs[2]
         nfft = floor(Int, n / 2) * 2
     else
@@ -97,13 +98,19 @@ If the input time series is a [`UnitfulTimeseries`](@ref), the frequency will al
 Moreover if the elements of `x` are unitful, so are the elements of the spectrum.
 
 # Examples
-```@example 1
+```jldoctest
 julia> using TimeseriesTools
+
 julia> t = range(0.0, stop=1.0, length=1000);
+
 julia> x = sin.(2 * π * 5 * t);
-julia> ts = RegularTimeseries(x, t);
+
+julia> ts = Timeseries(x, t);
+
 julia> S = _energyspectrum(ts);
+
 julia> S isa MultivariateSpectrum
+true
 ```
 """
 function _energyspectrum(x::MultivariateTimeseries, args...; kwargs...)
@@ -195,15 +202,22 @@ function spikefft(t::AbstractVector, ::Val{:schild})
     # AN EFFICIENT METHOD FOR THE FOURIER TRANSFORM OF A NEURONAL  SPIKE  TRAIN
     # Schild 1982
     @debug "Calculating spike FFT using :schild method"
-    t .-= minimum(t)
-    T = maximum(t)
-    return f -> (sum(cos.(2π * f .* t))^2 + sum(sin.(2π * f .* t))^2) / T
+    return f -> complex(sum(cos.(2π * f .* t)), -sum(sin.(2π * f .* t)))
 end
 
 spikefft(fs, t::AbstractVector, method) = spikefft(t, method).(fs)
 
+"""
+    spikefft(fs, t::SpikeTrain, method = :schild)
+    spikefft(fs, t::AbstractVector, ::Val{:schild})
+
+Fourier transform of a spike train at the frequencies `fs`: the sum of `exp(-2πi f tₖ)` over
+spike times `tₖ`, computed directly from the spike times rather than from a binned signal
+(Schild, 1982). Returns a complex [`Spectrum`](@ref) for a `SpikeTrain`, or a vector for a
+vector of spike times. `abs2` of the result, divided by the duration, is the periodogram.
+"""
 function spikefft(fs, t::SpikeTrain, method = :schild)
-    isempty(findfirst(t)) && error("Spike train contains no spikes")
+    any(t) || error("Spike train contains no spikes")
     F = spikefft(times(t[t]), Val(method))
     return Spectrum(fs, F.(fs))
 end
@@ -219,6 +233,7 @@ function _energyspectrum(
     nfft = length(frange)
 
     u = unit(eltype(x)) * unit(eltype(t))
+    n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1); kwargs...) # No spikes, no energy
 
     if method isa Function
         # Find the autocovariance function and take the Fourier transform

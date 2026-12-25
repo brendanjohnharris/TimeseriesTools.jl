@@ -20,7 +20,7 @@ TimeseriesTools.jl is a package for analyzing and visualizing time-series data i
 ![Example Shadow Plot](docs/plots/shadows.png#gh-light-mode-only)
 
 > [!Warning]
-> The latest releases (v0.8, v0.9) come with major breaking changes. Please be aware that `TimeSeries(t, x)` should now be written as `Timeseries(x, t)`.
+> Versions 0.8 and 0.9 came with major breaking changes. Please be aware that `TimeSeries(t, x)` should now be written as `Timeseries(x, t)`.
 > Most package methods have been distributed across multiple sub-packages, listed below.
 > 1. Core package functionality moved to a minimal-dependency package [TimeseriesBase.jl](https://www.github.com/brendanjohnharris/TimeseriesBase.jl)
 > 2. Plotting utilities have been moved to [TimeseriesMakie.jl](https://www.github.com/brendanjohnharris/TimeseriesMakie.jl), with recipes updated for the latest breaking Makie version
@@ -50,17 +50,17 @@ To install TimeseriesTools.jl, simply run the following command in your Julia RE
 
 ## Usage
 
-Here's a quick example to get you started:
+Here's a quick example to get you started, which also needs `] add TimeseriesMakie CairoMakie Unitful`:
 
 ```julia
-using TimeseriesTools, CairoMakie, Unitful
+using TimeseriesTools, TimeseriesMakie, CairoMakie, Unitful
 
 # Generate some quick brown noise
 t = 0.005:0.005:1e5
 x = colorednoise(t*u"s")*u"V" # ::AbstractTimeseries
 plot(x[1:10000])
 S = powerspectrum(x, 0.001)
-p = plot(S)
+plotspectrum(S)
 ```
 
 ![Example Time-series Plot](docs/plots/timeseries_dark.png#gh-dark-mode-only)
