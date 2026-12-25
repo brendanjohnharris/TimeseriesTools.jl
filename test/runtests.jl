@@ -119,10 +119,11 @@ end
 
     # No spikes coincide, and the value cannot depend on where time starts
     a, b = [-10.0, -5, 0, 5], [-9.0, -4, 1, 6]
-    @test sttc(a, b; Δt = 0.025) ≈ sttc(a .+ 20, b .+ 20; Δt = 0.025) ≈ -0.2 / 15.05
+    @test sttc(a, b; Δt = 0.025) ≈ sttc(a .+ 20, b .+ 20; Δt = 0.025) ≈ -0.2 / 16.05
+    @test sttc([50.3], 1:100) ≈ -(0.05 + 5) / 2 / 99.05 # one recording time for both trains
     c, d = [0, 10], [0.0625, 10.0625] # Float32 times are 0.0625 apart at 1e6
     @test sttc(Float32.(c .+ 1.0e6), Float32.(d .+ 1.0e6); Δt = 0.04f0) ≈ sttc(c, d; Δt = 0.04) rtol = 1.0e-6
-    @test sttc(a * u"s", b * u"s"; Δt = 25u"ms") ≈ -0.2 / 15.05
+    @test sttc(a * u"s", b * u"s"; Δt = 25u"ms") ≈ -0.2 / 16.05
     @test sttc([0, 1], [0, 1]; Δt = 1) == sttc([5.0], [5.0]) == 1 # windows that cover all of the time
     @test sttc([0, 10], [1, 11]; Δt = 1) == sttc(UInt[1, 11], UInt[0, 10]; Δt = 1) == 1 # exactly Δt apart
     x, y = (Timeseries(in.(0:0.25:5, Ref(s)), 0:0.25:5) for s in ([1, 2.5, 4], [1, 3]))
@@ -144,6 +145,10 @@ end
     flat, gap = Timeseries([0.0, 1, 1, 1, 0], 1:5), Timeseries([0.0, 2, 1.8, NaN, 0], 1:5)
     @test only.(findpeaks(flat; strict = false)) == (1, 1, 2 .. 4)
     @test only.(findpeaks(gap; strict = false)) == (2, 2, 2 .. 3)
+
+    x = Timeseries(randn(2001), (0:2000)u"ms")
+    @test powerspectrum(x, 1u"Hz") == powerspectrum(x, 0.001u"ms^-1")
+    @test powerspectrum(x, 0u"Hz") == powerspectrum(x, 0)
 
     # Two spikes 1 s apart: |1 + exp(2πif)|² / 4
     S = parent(energyspectrum(spiketrain([0.0, 1.0]), 0:0.25:0.75; method = :schild))

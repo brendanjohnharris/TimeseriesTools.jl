@@ -16,8 +16,9 @@ function _periodogram(
         kwargs...
     )
     n = length(x)
+    fs isa Quantity && f_min isa Quantity && (f_min = uconvert(unit(fs), f_min))
     validfreqs = rfftfreq(n, fs)
-    if f_min == 0
+    if iszero(f_min)
         f_min = validfreqs[2]
         nfft = floor(Int, n / 2) * 2
     else

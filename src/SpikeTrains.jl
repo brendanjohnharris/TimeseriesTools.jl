@@ -42,7 +42,8 @@ end
 """
     sttc(a, b; Δt = 0.025)
 
-The spike-time tiling coefficient, a measure of correlation between spike trains [1].
+The spike-time tiling coefficient, a measure of correlation between spike trains [1]. The
+recording is taken to last from the first to the last spike of either train, plus `Δt` on both sides.
 
 # Arguments
 - `a::Vector{<:Real}`: A sorted vector of spike times.
@@ -64,8 +65,9 @@ function sttc(a, b; Δt = 0.025)
     end
     a, b = 1.0 .* a, 1.0 .* b # Smaller types could round or overflow
 
-    Ta = tiledfraction(a, Δt)
-    Tb = tiledfraction(b, Δt)
+    T = max(last(a), last(b)) - min(first(a), first(b)) + 2 * Δt # Duration of the recording
+    Ta = tiledtime(a, Δt) / T
+    Tb = tiledtime(b, Δt) / T
 
     i = 1 # Keep track of which spikes are behind us
     Na = 0
@@ -93,13 +95,13 @@ function sttc(a, b; Δt = 0.025)
     return 0.5 * (f(Pa, Tb) + f(Pb, Ta))
 end
 
-# Fraction of the time spanned by the windows `t .± Δt` that lies in at least one of them
-function tiledfraction(t, Δt)
+# Time that lies in at least one of the windows `t .± Δt`
+function tiledtime(t, Δt)
     T = 2 * Δt
     for i in 2:length(t)
         T += min(t[i] - t[i - 1], 2 * Δt) # If the window overlaps the previous window, add the remainder. Otherwise, add the full window
     end
-    return T / (last(t) - first(t) + 2 * Δt)
+    return T
 end
 
 _spiketimes(x::UnivariateTimeseries) = times(x)

@@ -9,6 +9,7 @@ Breaking:
 
 - `convolve` is no longer exported: it clashed with `Distributions.convolve`, which `DistributionsExt` users load. Call `TimeseriesTools.convolve`.
 - `spikefft` returns the complex Fourier transform of the spike times rather than the periodogram.
+- `sttc` divides the time tiled by each train by one recording time, from the first to the last spike of both trains together. Before, each train had its own, which gave too low a coefficient for sparse or bursty trains. Every coefficient changes, by at most 0.002 for two independent 5 Hz trains over 100 s.
 
 Fixed:
 
@@ -20,6 +21,7 @@ Fixed:
 - `findpeaks(x; N)` returned the prominences of all peaks rather than of the `N` most prominent, and threw a `BoundsError` if there were fewer than `N` peaks.
 - `findpeaks(x; strict = false)` threw an `InexactError` if a `NaN` interrupts the flank of a peak.
 - `powerspectrum(x::SpikeTrain, frange; method = :schild)` returned the periodogram squared; it is now proportional to the periodogram.
+- `energyspectrum(x, f_min)` and `powerspectrum(x, f_min)` dropped the unit of `f_min`: `0.1u"Hz"` counted as 0.1 per ms if the times are in ms. The unit is now converted, and `0u"Hz"` no longer throws.
 - `spikefft` shifted the spike-time vector it was given in place.
 - `madev` used 1, 2, 3, ... time units as its default lags, whatever the sampling period: lags longer than the series gave 0, and lags between samples were rounded. On a unitful time axis, the default lags threw an error. They are now multiples of the sampling period.
 - `madev` threw an `InexactError` for integers, gave wrong values for unsigned integers, and read outside the data for negative lags, which now throw an `ArgumentError`.
