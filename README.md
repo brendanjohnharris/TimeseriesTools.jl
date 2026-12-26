@@ -28,6 +28,8 @@ TimeseriesTools.jl is a package for analyzing and visualizing time-series data i
 > 4. Documentation has been moved to [TimeseriesDocs.jl](https://www.github.com/brendanjohnharris/TimeseriesDocs.jl)
 > 5. Surrogate methods have been moved to [TimeseriesToolsSurrogates.jl](https://www.github.com/brendanjohnharris/TimeseriesToolsSurrogates.jl)
 
+For [feature extraction and classification](https://brendanjohnharris.github.io/TimeseriesDocs.jl/dev/TimeseriesTools/analysis/features), use [TimeseriesFeatures.jl](https://github.com/brendanjohnharris/TimeseriesFeatures.jl) to define your own features or combine sets from [Catch22.jl](https://github.com/brendanjohnharris/Catch22.jl), [CatchaMouse16.jl](https://github.com/brendanjohnharris/CatchaMouse16.jl), and [PyHCTSA.jl](https://github.com/brendanjohnharris/PyHCTSA.jl).
+
 ### Feature spotlight:
 - **One type for everything**: values, time points, units, and metadata live in a single `DimensionalData`-backed array.
 - **Type dispatch**: regular, irregular, and multivariate series and spectra select the right algorithm automatically.
