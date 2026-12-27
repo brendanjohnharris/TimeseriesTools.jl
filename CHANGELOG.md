@@ -3,6 +3,13 @@
 All notable changes to TimeseriesTools.jl.
 
 
+## v0.10.1 (2026-12-28)
+
+Fixed:
+
+- An interpolant ignored the units of a target dimension: for `x` in seconds, `interpolate(x)(𝑡([2.0, 4.0]u"ms"))` gave the values at 2 s and 4 s. It now converts the targets, and incompatible units throw a `DimensionError`. For a series with units in its lookup, the times in the interpolant (`itp.t`, or the values `itp.u` in N-D) are therefore no longer an `Array`.
+
+
 ## v0.10.0 (2026-12-25)
 
 Breaking:

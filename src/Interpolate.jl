@@ -8,11 +8,13 @@ export interpolate, upsample, downsample, resample
 
 Fit an interpolant to a time series. Method-only function: the implementation is
 provided by extensions, and the available signatures depend on which interpolation
-backend is loaded.
+backend is loaded. The interpolant takes plain numbers in the lookup units of `x`, or target
+dimensions, which it converts to these units.
 
 - `using DataInterpolations` enables a per-axis 1-D method on `AbstractDimVector`,
   parameterised by a `DataInterpolations.AbstractInterpolation` type, or a function of the
-  values and times.
+  values and times. Such a function should pass on the times that it receives, which hold
+  the lookup unit.
 - `using DataInterpolationsND` enables a joint N-D method on `AbstractDimArray`,
   parameterised by `DataInterpolationsND.AbstractInterpolationDimension` types (or
   instances), one per axis.
@@ -105,6 +107,33 @@ function _inunit(t, x)
     eltype(x) <: Quantity && return x .|> unit(eltype(t)) # Keep ranges regular
     isconcretetype(eltype(x)) && return x
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
+end
+
+# The plain times (1-D) or values (N-D) in an interpolant of a series with units in its lookups.
+# They keep one point of each lookup, to convert target dimensions to its unit.
+struct Stripped{T, N, A <: AbstractArray{T, N}, P <: Tuple} <: AbstractArray{T, N}
+    data::A
+    points::P
+end
+Base.parent(x::Stripped) = x.data
+Base.size(x::Stripped) = size(parent(x))
+Base.IndexStyle(::Type{<:Stripped{T, N, A}}) where {T, N, A} = IndexStyle(A)
+Base.@propagate_inbounds Base.getindex(x::Stripped, i::Int...) = parent(x)[i...]
+Base.@propagate_inbounds Base.setindex!(x::Stripped, v, i::Int...) = (parent(x)[i...] = v; x)
+Base.getindex(x::Stripped{<:Any, 1}, i::AbstractVector) = Stripped(parent(x)[i], x.points) # Drops the times of `missing` values
+Base.resize!(x::Stripped{<:Any, 1}, n::Integer) = (resize!(parent(x), n); x) # For `push!`
+Base.pop!(x::Stripped{<:Any, 1}) = pop!(parent(x))
+
+function _stripped(data, lookups)
+    any(t -> !isconcretetype(eltype(t)) && !allequal(unit, t), lookups) && return data # No common unit
+    points = map(t -> [p for p in Iterators.take(t, 1)], lookups) # The element type of `t` can be abstract
+    return any(p -> eltype(p) <: Quantity{<:Real}, points) ? Stripped(data, points) : data
+end
+
+# The target `lookups` as plain numbers, in the units that the `data` of an interpolant keeps
+_plain(data, lookups) = map(x -> ustrip.(x), lookups)
+function _plain(data::Stripped, lookups)
+    return map((p, x) -> ustrip.(eltype(p) <: Quantity{<:Real} ? _inunit(p, x) : x), data.points, lookups)
 end
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.

@@ -430,3 +430,117 @@ end
     @test resample(X, 0.25, ConstantInterpolationDimension; degree = 1) isa ToolsArray
     @test resample(X, 0.25, BSplineInterpolationDimension; degree = 1) isa ToolsArray
 end
+
+@testitem "Interpolants convert target dimensions" begin
+    using DataInterpolations
+    using Unitful
+
+    t = 0.0:10.0
+    x = Timeseries(t .^ 2, t * u"s") * u"V"
+    hermite(u, t; kwargs...) = CubicHermiteSpline(2 .* t, u, t; kwargs...)
+    for interp in (LinearInterpolation, AkimaInterpolation, PCHIPInterpolation, hermite)
+        curve = TimeseriesTools.interpolate(x, interp)
+        @test parent(curve(𝑡([2000.0, 4000.0]u"ms"))) ≈ [4, 16]
+    end
+
+    curve = @inferred TimeseriesTools.interpolate(x, LinearInterpolation)
+    y = curve(𝑡((2000:1000:4000)u"ms"))
+    @test parent(y) == [4, 9, 16]
+    @test lookup(y, 𝑡) == (2000:1000:4000)u"ms"
+    @test parent(curve(𝑡(Any[500u"ms", 1u"s", 2]))) == [0.5, 1, 4]
+    @test_throws Unitful.DimensionError curve(𝑡([2.0, 4.0]u"V"))
+
+    @test curve isa LinearInterpolation
+    @test curve([2.0, 4.0]) == parent(curve(𝑡([2.0, 4.0]))) == parent(curve(𝑡([2.0, 4.0]u"s"))) == [4, 16]
+    @test DataInterpolations.derivative(curve, 2.5) == 5
+    @test DataInterpolations.integral(curve, 0.0, 2.0) == 3
+
+    for times in (0:3, big.(0.0:3.0)) # the interpolant drops the times of `missing` values
+        gappy = Timeseries([0.0, missing, 4.0, 9.0], times * u"s")
+        @test parent(TimeseriesTools.interpolate(gappy, LinearInterpolation)(𝑡([1000]u"ms"))) == [2]
+    end
+
+    # Without a unit to convert to, the units of the targets are ignored
+    plain = TimeseriesTools.interpolate(ustripall(x), LinearInterpolation)
+    @test parent(plain(𝑡([2.0, 4.0]u"ms"))) == [4, 16]
+    clock = Timeseries([0.0, 1000.0, 2000.0], (0:2)u"s") # the labels are not the knots
+    @test parent(LinearInterpolation([0.0, 1.0, 2.0], clock)(𝑡([500.0]u"ms"))) == [0.5]
+end
+
+@testitem "The times of an interpolant behave like a vector" begin
+    using CairoMakie
+    using DataInterpolations
+    using Unitful
+
+    x = Timeseries((0.0:10.0) .^ 2, (0.0:10.0)u"s")
+    curve = TimeseriesTools.interpolate(x, LinearInterpolation)
+    @test curve.t == 0:10
+    @test Makie.data_limits(plot(curve).plot).widths == [10, 100, 0]
+    @test setindex!(curve.t, 1.0, 2) === curve.t
+    for interp in (LinearInterpolation, QuadraticInterpolation)
+        longer = TimeseriesTools.interpolate(x, interp)
+        push!(longer, 121.0, 11.0)
+        append!(longer, [144.0], [12.0])
+        @test parent(longer(𝑡([11_000.0, 12_000.0]u"ms"))) ≈ [121, 144]
+        @test append!(interp([0.0, 1.0, 4.0], [-3.0, -2.0, -1.0]), longer.u, longer.t)(12.0) ≈ 144
+    end
+
+    function parabola(u, t; kwargs...)
+        A = t .^ (0:2)'
+        return LinearInterpolation(A * (A \ u), t; kwargs...)
+    end
+    @test parent(TimeseriesTools.interpolate(x, parabola)(𝑡([2000.0, 4000.0]u"ms"))) ≈ [4, 16]
+
+    strict(u::Vector, t::Vector; kwargs...) = LinearInterpolation(u, t; kwargs...)
+    @test parent(resample(x, [2000.0, 4000.0]u"ms", strict)) == [4, 16]
+    @test impute(x, strict) == x
+
+    function dropgaps(u, t; kwargs...)
+        gaps = findall(ismissing, u)
+        return LinearInterpolation(deleteat!(u, gaps), deleteat!(t, gaps); kwargs...)
+    end
+    @test impute(Timeseries([0.0, NaN, 4.0], [0.0, 1.0, 2.0]u"s"), dropgaps) == Timeseries([0, 2, 4], [0, 1, 2]u"s")
+
+    struct Mean <: DataInterpolations.AbstractInterpolation{Float64} # a type that keeps no times
+        m::Float64
+    end
+    Mean(u, t; kwargs...) = Mean(sum(u) / length(u))
+    (itp::Mean)(t::AbstractVector) = fill(itp.m, length(t))
+    @test parent(resample(x, [2.0, 4.0]u"s", Mean)) == [35, 35]
+
+    struct Steps end # another package can add methods to `interpolate`
+    TimeseriesTools.interpolate(x::DimensionalData.AbstractDimVector, ::Steps) = TimeseriesTools.interpolate(x, ConstantInterpolation)
+    @test parent(resample(x, [2500.0, 4500.0]u"ms", Steps())) == [4, 16]
+end
+
+@testitem "N-D interpolants convert target dimensions" begin
+    using DataInterpolationsND
+    using Unitful
+
+    u = [i + 10j for i in 0.0:5.0, j in 0.0:4.0]
+    x = Timeseries(u, (0:5)u"ms", Dim{:depth}((0:4)u"mm")) * u"V"
+    targets = (𝑡([0.001, 0.002]u"s"), Dim{:depth}([0.003]u"m"))
+    plain = (𝑡([1, 2]), Dim{:depth}([3]))
+    axes = map(LinearInterpolationDimension ∘ collect, (0.0:5.0, 0.0:4.0))
+    for spec in (LinearInterpolationDimension, axes)
+        grid = TimeseriesTools.interpolate(x, spec)
+        @test parent(grid(targets)) ≈ [31; 32;;]
+        @test parent(grid(plain)) == [31; 32;;]
+        @test_throws Unitful.DimensionError grid((targets[1], Dim{:depth}([3]u"s")))
+    end
+    @test parent(NDInterpolation(u, axes)(plain)) == [31; 32;;] # an interpolant without labels
+
+    @test size(upsample(x[:, Int[]], 2, LinearInterpolationDimension; dims = 1)) == (11, 0)
+    x = Timeseries(u, (0:5)u"ms", Var(0:4))
+    grid = TimeseriesTools.interpolate(x, LinearInterpolationDimension)
+    @test parent(grid((targets[1], Var([3])))) ≈ [31; 32;;]
+    @test size(upsample(x[:, Int[]], 2, LinearInterpolationDimension; dims = 1)) == (11, 0)
+
+    x = Timeseries(0.0:2.0, Quantity[0u"s", 1u"s", 2u"s"]) # the type of these times has no unit
+    @test parent(upsample(x, 2, LinearInterpolationDimension)) == 0:0.5:2
+    @test parent(TimeseriesTools.interpolate(x, LinearInterpolationDimension)((𝑡([1000]u"ms"),))) == [1]
+    x = Timeseries(0.0:2.0, Quantity[0u"ms", 1u"s", 2u"s"])
+    @test parent(upsample(x, 2, LinearInterpolationDimension)) == 0:0.5:2
+    x = Timeseries([1.0 2.0; 3.0 4.0], (0:1)u"s", Dim{:loss}([0.0, 10.0]u"dB_p/m"))
+    @test parent(upsample(x, 2, LinearInterpolationDimension; dims = 1)) == [1 2; 2 3; 3 4]
+end
