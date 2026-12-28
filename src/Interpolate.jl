@@ -110,6 +110,9 @@ function _inunit(t, x)
     isconcretetype(eltype(x)) && return x
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
 end
+_inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
+_points(l) = l isa AbstractRange ? l : collect(l) # `parent` would undo a view
+_points(l::Union{DimensionalData.Lookup, DimensionalData.AbstractDimArray}) = _points(parent(l))
 
 # Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
 struct ToUnits{T <: Tuple}
@@ -124,9 +127,8 @@ _withunits(itp, lookups) = any(_hasunit, lookups) ? itp ∘ ToUnits(map(t -> elt
 _hasunit(t) = isconcretetype(eltype(t)) && eltype(t) <: Quantity{<:Real} # Neither mixed nor logarithmic
 _target(t, x) = _hasunit(t) && eltype(x) <: Quantity ? ustrip.(unit(eltype(t)), x) : x
 function _target(t, x::DimensionalData.Dimension)
-    l = lookup(x)
-    _hasunit(t) && any(v -> v isa Quantity && unit(v) != unit(eltype(t)), l) || return x
-    return rebuild(x, _inunit(t, l isa DimensionalData.Lookup ? parent(l) : l)) # `parent` would undo a view
+    _hasunit(t) && any(v -> v isa Quantity && unit(v) != unit(eltype(t)), lookup(x)) || return x
+    return rebuild(x, _inunit(t, x))
 end
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.

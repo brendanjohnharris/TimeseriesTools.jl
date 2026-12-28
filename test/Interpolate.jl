@@ -107,6 +107,7 @@ end
     @test yc ≈ sin.(lookup(yc, 𝑡)) atol = 1.0e-3
 
     @test resample(Timeseries([0.0, 1.0, 0.0, 2.0], 0:3), [0.5, 4.0], LinearInterpolation; extrapolation = ExtrapolationType.Constant) == [0.5, 2]
+    @test upsample(Timeseries([0.0, 1.0, 4.0], [0.0, 1.0, 3.0]), 2, LinearInterpolation) ≈ [0, 0.75, 1.75, 2.875, 4] # Irregular
 
     # * B-splines take a degree and knots, Hermite splines their derivatives in a function
     hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
@@ -452,6 +453,11 @@ end
     @test lookup(y, 𝑡) == (2:4)u"s"
     @test parent(curve(𝑡(Any[500u"ms", 1u"s", 2]))) == [0.5, 1, 4]
     @test parent(curve(𝑡(view([1000.0, 2000.0, 3000.0]u"ms", 3:-1:2)))) == [9, 4]
+    z = resample(x, 𝑡(view([1.0, 2.0, 3.0], 3:-1:2)), LinearInterpolation)
+    @test parent(z) == [9, 4]u"V"
+    @test times(z) isa Vector # Not the view, which holds the whole array
+    z = resample(x, 𝑡(ToolsArray([2.0, 3.0]u"s", (Dim{:event}(1:2),))), LinearInterpolation)
+    @test parent(z .* times(z)) == [8, 27]u"V*s" # No event labels in the time axis
     labeled = rebuild(dims(x, 𝑡), rebuild(lookup(x, 𝑡); metadata = Dict(:id => 1)))
     @test metadata(dims(curve(labeled), 𝑡)) == Dict(:id => 1)
     @test_throws Unitful.DimensionError curve(𝑡([2.0, 4.0]u"V"))
@@ -484,6 +490,7 @@ end
     grid = TimeseriesTools.interpolate(x, LinearInterpolationDimension)
     @test parent(grid(targets)) ≈ [31; 32;;]
     @test parent(grid((𝑡([1, 2]), Dim{:depth}([3])))) == [31; 32;;]
+    @test parent(resample(x, (𝑡(view([0, 1, 2], 2:3)), [3]), LinearInterpolationDimension)) == [31; 32;;]u"V"
     @test grid((0.001u"s", 0.003u"m")) ≈ grid(0.001u"s", 0.003u"m") ≈ grid(1.0, 3.0) == 31
     @test_throws Unitful.DimensionError grid((targets[1], Dim{:depth}([3]u"s")))
     @test_throws ArgumentError grid((targets..., Var([1])))

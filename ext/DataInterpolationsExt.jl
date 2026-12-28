@@ -96,7 +96,7 @@ function resample(
     )
     d_old = DimensionalData.dims(x, dims)
     target = if t_new isa DimensionalData.Dimension
-        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), parent(lookup(t_new))))
+        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), t_new))
     elseif t_new isa Number
         rebuild(d_old, TimeseriesTools._regular_grid(lookup(d_old), t_new))
     else

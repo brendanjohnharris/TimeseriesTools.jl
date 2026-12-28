@@ -158,7 +158,7 @@ function _nd_targets(x, targets::Tuple)
     return ntuple(ndims(x)) do i
         t = targets[i]
         d = DimensionalData.dims(x, i)
-        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), parent(lookup(t)))) :
+        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), t)) :
             rebuild(d, TimeseriesTools._inunit(lookup(d), t))
     end
 end
