@@ -112,6 +112,27 @@ end
     @test occursin("using DSP", hint(downsample, (1, 2)))
     @test occursin("using DataInterpolations", hint(upsample, (1, 2)))
     @test occursin("using DataInterpolations", hint(TimeseriesTools.interpolate, (1,)))
+    @test occursin("using ContinuousWavelets", hint(waveletspectrogram, (1,)))
+    @test occursin("using Autocorrelations", hint(msdist, (1,)))
+    @test occursin("using Bootstrap", hint(bootstrapmedian, (1,)))
+end
+
+@testitem "Functions completed by other packages" tags = [:fast] begin
+    x = Timeseries(randn(10), 1:10)
+    @test bandpass(x) === highpass(x) === lowpass(x) === x # no band, no filter
+    TimeseriesTools.timescale(x::UnivariateTimeseries, ::Val{:length}) = length(x) # as in TimeseriesFeatures
+    @test TimeseriesTools.timescale(x; method = :length) == 10
+end
+
+@testitem "Logarithmic frequency bins" tags = [:fast] begin
+    f = [1.0, 2, 4, 8, 16]
+    @test logsample(ToolsArray(f .^ -2, 𝑓(f))) ≈ f .^ -2 # one sample in each bin
+    x = ToolsArray(collect(1.0:100), 𝑓(1.0:100))
+    @test lookup(logbin(x), 1) ≈ exp2.(0:7)
+    @test collect.(logbin(x))[1:4] == [[1], [2], 3:5, 6:11]
+    @test logsample(x)[1:3] ≈ [1, 2, cbrt(3 * 4 * 5)]
+    @test_throws "positive" logbin(ToolsArray(ones(3), 𝑓(0:2)))
+    @test_throws "ascending" logbin(ToolsArray(ones(3), 𝑓(3:-1:1)))
 end
 
 @testitem "Known values" begin
@@ -182,6 +203,10 @@ end
     @test madev(UInt8[4, 2, 0]) == [2, 4]
     @test madev(Timeseries([1, 2, 3]u"V", 1:3), [1, 5]) == [1, 0]u"V"
     @test_throws ArgumentError madev([1.0, 2.0, 3.0], [-1])
+    @test_throws ArgumentError madev([1.0, 2.0, 3.0], [2, 1])
+    X = Timeseries(cumsum(randn(20, 2); dims = 1), (0.5:0.5:10)u"s", Var([:a, :b]))
+    @test dims(madev(X), Var) == dims(X, Var)
+    @test all(madev(X; p = 2)[:, i] == madev(X[:, i]; p = 2) for i in 1:2)
     @test_throws ArgumentError madev(Timeseries([1.0, 2, 4], 1:3), [1.0, 0.8])
     @test_throws ArgumentError madev(Timeseries(rand(3, 2), 1:3, Var(1:2)), [1.0, 0.8])
 end
@@ -196,6 +221,9 @@ end
     z = Timeseries([prevfloat(1.0), 1.0, 1.0, 1.0, prevfloat(1.0)], 1:5)
     @test maskpeaks(z) == [0, 1, 1, 1, 0]
     @test only(findpeaks(Timeseries([0.0, Inf, 0.0], 1:3); strict = false)[3]) == 1 .. 3
+    X = Timeseries([0.0 0; 2 0; 0 3; 1 3; 0 0], 1:5, Var(1:2))
+    @test parent(maskpeaks(X)) == [0 0; 1 0; 0 1; 2 1; 0 0]
+    @test parent(maskpeaks(permutedims(X, (2, 1)); dims = 2)) == [0 1 0 2 0; 0 0 1 1 0]
     a = Timeseries([0.0, 2.0, 0.0, 1.0, 0.0], 1:5)
     @test findpeaks(a; strict = false, minprom = step)[1] == [2.0, 1.0]
 end

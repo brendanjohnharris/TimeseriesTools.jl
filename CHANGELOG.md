@@ -9,6 +9,11 @@ Fixed:
 
 - An interpolant ignored the units of a target dimension: for `x` in seconds, `curve = interpolate(x)` gave the values at 2 s and 4 s for `curve(𝑡([2.0, 4.0]u"ms"))`. It now converts the targets, also single times with units, and incompatible units throw a `DimensionError`. For a series with units in its lookups, `interpolate` therefore returns `itp ∘ conversion`: pass `curve.outer` to `plot` and to functions of `DataInterpolations`, such as `derivative`.
 - `resample` onto a dimension made from a view, such as `𝑡(view(times, 2:3))`, used the whole array behind the view.
+- `phasestitch(a, b)` returned a tuple of `a` and its phase if no phase in `b` matches. It now returns `a` without the trimmed end, as for a vector of series.
+- A series stored in a `CuArray` could not be displayed: `show` threw an ambiguity error.
+- `fano_factor` threw a `MethodError` for spike times with units. The bin widths then need a unit as well, which can differ from that of the times.
+- `generalized_phase` gave a wrong phase for times in minutes, and threw an error for times in ms and for values with units. It now converts the sampling rate to Hz, the unit of its filter. The lower frequency limit `lp` is a number in Hz. It requires GeneralizedPhase 0.1.1, since with 0.1.0 the phase depended on the unit of the values.
+- The interpolant of `NaturalNeighbours` threw an `InexactError` for integer targets.
 
 
 ## v0.10.0 (2026-12-25)

@@ -62,8 +62,6 @@ function _waveletspectrogram(
     )
 end
 
-_waveletspectrogram(x, s::Symbol; kwargs...) = _waveletspectrogram(x, Val(s); kwargs...)
-
 function waveletspectrogram(x::RegularTimeseries, args...; kwargs...)::RegularSpectrogram
     return _waveletspectrogram(x, args...; kwargs...)
 end

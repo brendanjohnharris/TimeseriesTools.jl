@@ -285,3 +285,49 @@ end
     @test unit(TimeseriesTools.convolve(y, 1u"s"; range = 2u"s")(5u"s")) == u"s^-1"
     @test TimeseriesTools.convolve(spiketrain(UInt8[2]), 1; range = 2)(UInt8(1)) > 0
 end
+
+@testitem "Matrices of spike-train correlations" begin
+    xs = [[0.0, 0.5], [0.01, 1.5], [0.0, 2.0, 2.02]]
+    X = ToolsArray(xs, Var([:a, :b, :c]))
+    for f in (sttc, stoic)
+        C = [f(x, y) for x in xs, y in xs]
+        @test f(xs) ≈ parent(f(X)) ≈ C
+        @test parent(f(X, X[1:2])) ≈ C[:, 1:2]
+        @test collect.(lookup(f(X, X[1:2]))) == ([:a, :b, :c], [:a, :b])
+        @test collect.(lookup(f(X))) == ([:a, :b, :c], [:a, :b, :c])
+    end
+    @test sttc(Float64[], [1.0]) == 0
+end
+
+@testitem "Fano factor" begin
+    using Distributions, Random, Statistics, Unitful
+    ts = [0, 1, 1.5, 2, 5, 6]
+    counts = [[1, 2, 1, 0, 0, 1], [3, 1, 1]] # in bins of width 1 and 2; the last spike closes the last bin
+    F = [var(c) / mean(c) for c in counts]
+    @test fano_factor(ts, 2) ≈ fano_factor(spiketrain(ts), 2) ≈ F[2]
+    @test fano_factor(ts, [1, 2]) ≈ fano_factor(spiketrain(ts), [1, 2]) ≈ F
+    @test times(fano_factor(ts, [1, 2])) == [1, 2]
+    @test fano_factor([ts, 2ts], 2) ≈ [F[2], F[1]]
+    @test fano_factor([ts, 2ts], [2])[1, :] ≈ [F[2], F[1]]
+    @test TimeseriesTools.rates(ts, 2) == [1.5, 0.5, 0.5]
+
+    x = gammarenewal(100_000, 4, 0.25; rng = Xoshiro(1)) # the variance of the intervals is 1/4 of their squared mean
+    @test fano_factor(x, 20) ≈ 0.25 rtol = 0.1
+    widths = times(fano_factor(x[1:1000])) # from the mean interval to a tenth of the duration
+    @test length(widths) == 100
+    @test [first(widths), last(widths)] ≈ duration(x[1:1000]) .* [1 / 999, 1 / 10]
+
+    mixed = Quantity[0u"s", 1000u"ms", 1.5u"s", 2u"s", 5000u"ms", 6u"s"]
+    for us in (ts * u"s", spiketrain(ts * u"s"), mixed)
+        @test fano_factor(us, 2u"s") == fano_factor(us, 2000u"ms") == fano_factor(ts, 2)
+        @test parent(fano_factor(us)) == parent(fano_factor(ts))
+        @test times(fano_factor(us)) == times(fano_factor(ts)) * u"s"
+        @test times(fano_factor(us, [1000, 2000]u"ms")) == [1, 2]u"s"
+    end
+    @test fano_factor([1, 3, 4, 9]u"s", 500u"ms") == fano_factor([1, 3, 4, 9], 0.5)
+    @test fano_factor([1000, 3000, 4000, 9000]u"ms", 0.5u"s") == fano_factor([1, 3, 4, 9], 0.5)
+    @test TimeseriesTools.rates(ts * u"s", 2000u"ms") == [1.5, 0.5, 0.5]u"s^-1"
+    @test_throws Unitful.DimensionError fano_factor(ts * u"s", 2)
+    clock = (0:9:90) .// 1000 # each spike lies on the edge of a bin
+    @test fano_factor(clock * u"s", 9u"ms") == fano_factor(float(clock) * u"s", 9.0u"ms") == 0
+end

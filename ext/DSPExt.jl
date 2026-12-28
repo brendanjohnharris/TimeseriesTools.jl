@@ -149,8 +149,6 @@ function TimeseriesTools.isoamplitude(x::AbstractArray; dims = 1)
     return mapslices(TimeseriesTools.isoamplitude, x; dims)
 end
 
-phasewrap(ϕ::Number) = mod(ϕ + π, 2π) - π
-
 # Samples to discard at an interface: a fraction `trim` of `n`, validated so a slice never starts at
 # index 0 or runs backwards.
 function _trimcount(n, trim)
@@ -177,7 +175,7 @@ function _phasestitch(a::Tuple, b::Tuple; tol = 0.05, trim = 0.1) # a = (LFP1, P
         _, ix = findmin(abs.(yp .- xp[end]))
         ss = (yp .- xp[end])
         @warn "No matching phases found. b is of length $(length(b[1])). The final phase of a is $(xp[end]). The extrema of phases in b is $(extrema(yp)). The smallest difference in phase is $(ss[ix]), at index $ix."
-        return a
+        return x
     else
         x = stitch(x, y[i:end])
         xp = stitch(xp, yp[i:end])
