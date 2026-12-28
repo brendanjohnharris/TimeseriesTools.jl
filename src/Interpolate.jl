@@ -111,8 +111,8 @@ function _inunit(t, x)
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
 end
 _inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
-_points(l) = l isa AbstractRange ? l : collect(l) # `parent` would undo a view
-_points(l::Union{DimensionalData.Lookup, DimensionalData.AbstractDimArray}) = _points(parent(l))
+_points(l::DimensionalData.Lookup) = parent(l)
+_points(l) = isequal(parent(l), l) ? parent(l) : collect(l) # The `parent` of a view holds other points
 
 # Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
 struct ToUnits{T <: Tuple}
