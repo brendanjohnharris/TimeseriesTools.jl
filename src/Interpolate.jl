@@ -8,16 +8,18 @@ export interpolate, upsample, downsample, resample
 
 Fit an interpolant to a time series. Method-only function: the implementation is
 provided by extensions, and the available signatures depend on which interpolation
-backend is loaded. The interpolant takes plain numbers in the lookup units of `x`, or target
-dimensions, which it converts to these units.
+backend is loaded.
 
 - `using DataInterpolations` enables a per-axis 1-D method on `AbstractDimVector`,
   parameterised by a `DataInterpolations.AbstractInterpolation` type, or a function of the
-  values and times. Such a function should pass on the times that it receives, which hold
-  the lookup unit.
+  values and times.
 - `using DataInterpolationsND` enables a joint N-D method on `AbstractDimArray`,
   parameterised by `DataInterpolationsND.AbstractInterpolationDimension` types (or
   instances), one per axis.
+
+If a lookup of `x` has units, the result is `itp ∘ conversion`: targets with units are converted,
+and plain numbers count in the lookup units. Functions of the backend need the interpolant itself,
+the field `outer`, which ignores the units of a dimension: `DataInterpolations.derivative(curve.outer, 2.5)`.
 
 Without either loaded, calling this function throws `MethodError`. See
 [`resample`](@ref), [`upsample`](@ref), [`downsample`](@ref), and [`impute`](@ref) for
@@ -109,31 +111,22 @@ function _inunit(t, x)
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
 end
 
-# The plain times (1-D) or values (N-D) in an interpolant of a series with units in its lookups.
-# They keep one point of each lookup, to convert target dimensions to its unit.
-struct Stripped{T, N, A <: AbstractArray{T, N}, P <: Tuple} <: AbstractArray{T, N}
-    data::A
-    points::P
+# Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
+struct ToUnits{T <: Tuple}
+    lookups::T # Empty, since only their types matter
 end
-Base.parent(x::Stripped) = x.data
-Base.size(x::Stripped) = size(parent(x))
-Base.IndexStyle(::Type{<:Stripped{T, N, A}}) where {T, N, A} = IndexStyle(A)
-Base.@propagate_inbounds Base.getindex(x::Stripped, i::Int...) = parent(x)[i...]
-Base.@propagate_inbounds Base.setindex!(x::Stripped, v, i::Int...) = (parent(x)[i...] = v; x)
-Base.getindex(x::Stripped{<:Any, 1}, i::AbstractVector) = Stripped(parent(x)[i], x.points) # Drops the times of `missing` values
-Base.resize!(x::Stripped{<:Any, 1}, n::Integer) = (resize!(parent(x), n); x) # For `push!`
-Base.pop!(x::Stripped{<:Any, 1}) = pop!(parent(x))
+(c::ToUnits)(x) = _target(only(c.lookups), x)
+(c::ToUnits{<:NTuple{N, Any}})(xs::NTuple{N, Any}) where {N} = map(_target, c.lookups, xs)
+(c::ToUnits)(x, y, zs...) = c((x, y, zs...))
+Base.show(io::IO, mime::MIME"text/plain", x::ComposedFunction{<:Any, <:ToUnits}) = show(io, mime, x.outer)
 
-function _stripped(data, lookups)
-    any(t -> !isconcretetype(eltype(t)) && !allequal(unit, t), lookups) && return data # No common unit
-    points = map(t -> [p for p in Iterators.take(t, 1)], lookups) # The element type of `t` can be abstract
-    return any(p -> eltype(p) <: Quantity{<:Real}, points) ? Stripped(data, points) : data
-end
-
-# The target `lookups` as plain numbers, in the units that the `data` of an interpolant keeps
-_plain(data, lookups) = map(x -> ustrip.(x), lookups)
-function _plain(data::Stripped, lookups)
-    return map((p, x) -> ustrip.(eltype(p) <: Quantity{<:Real} ? _inunit(p, x) : x), data.points, lookups)
+_withunits(itp, lookups) = any(_hasunit, lookups) ? itp ∘ ToUnits(map(t -> eltype(t)[], lookups)) : itp
+_hasunit(t) = isconcretetype(eltype(t)) && eltype(t) <: Quantity{<:Real} # Neither mixed nor logarithmic
+_target(t, x) = _hasunit(t) && eltype(x) <: Quantity ? ustrip.(unit(eltype(t)), x) : x
+function _target(t, x::DimensionalData.Dimension)
+    l = lookup(x)
+    _hasunit(t) && any(v -> v isa Quantity && unit(v) != unit(eltype(t)), l) || return x
+    return rebuild(x, _inunit(t, l isa DimensionalData.Lookup ? parent(l) : l)) # `parent` would undo a view
 end
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.

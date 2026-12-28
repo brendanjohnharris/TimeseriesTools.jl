@@ -5,7 +5,7 @@ using DimensionalData
 import DimensionalData: AbstractDimArray, Dimension
 using TimeseriesTools
 using Unitful
-import TimeseriesTools: interpolate, resample, impute, Stripped, _plain, _stripped
+import TimeseriesTools: interpolate, resample, impute, _withunits
 
 function interpolate(
         x::DimensionalData.AbstractDimVector,
@@ -14,30 +14,19 @@ function interpolate(
     )
     DimensionalData.isforward(x) ||
         throw(ArgumentError("`interpolate` only supports forward-ordered data"))
-    t = _stripped(ustrip.(only(lookup(x))), lookup(x))
-    return interp(ustrip.(parent(x)), t, args...; extrapolation, kwargs...)
+    itp = interp(
+        parent(x) .|> ustrip, x |> lookup |> only .|> ustrip, args...; extrapolation,
+        kwargs...
+    )
+    return _withunits(itp, lookup(x))
 end
 function (itp::AbstractInterpolation)(x::DimensionalData.Dimension; kwargs...)
-    times = hasproperty(itp, :t) ? itp.t : nothing # A type of another package can lack them
-    t = only(_plain(times, (lookup(x),)))
-    return DimensionalData.dimconstructor((x,))(itp(t), (x,); kwargs...)
+    return DimensionalData.dimconstructor((x,))(
+        (x |> lookup .|> ustrip |> itp),
+        (x,);
+        kwargs...
+    )
 end
-
-# `x` with plain times, in the same unit, so that its interpolant has plain times too
-function _plaintimes(x)
-    d = only(dims(x))
-    t = lookup(d)
-    return eltype(t) <: Quantity ? rebuild(x; dims = (rebuild(d, rebuild(t; data = ustrip.(t))),)) : x
-end
-
-# DataInterpolations only appends times of the type in the curve, also in `push!` to a quadratic one
-const Online{U, T} = Union{
-    ConstantInterpolation{U, T}, LinearInterpolation{U, T}, QuadraticInterpolation{U, T},
-}
-function Base.append!(curve::Online{U, <:Stripped}, u::U, t::Vector) where {U}
-    return append!(curve, u, Stripped(t, curve.t.points))
-end
-Base.append!(curve::Online{U, <:Vector}, u::U, t::Stripped) where {U} = append!(curve, u, parent(t))
 
 _matches_missing(v, spec::Type) = v isa spec
 _matches_missing(v, spec) = ismissing(spec) ? ismissing(v) :
@@ -53,7 +42,7 @@ function _impute_vec(
     kept = skipmissing(masked)
     u = isempty(kept) ? NoUnits : unit(first(kept))
     stripped = map(v -> ismissing(v) ? missing : ustrip(v), masked)
-    itp = interpolate(_plaintimes(rebuild(x; data = stripped)), interp, args...; kwargs...)
+    itp = interpolate(rebuild(x; data = stripped), interp, args...; kwargs...)
     return rebuild(x; data = itp.(ustrip.(lookup(x, 1))) * u)
 end
 
@@ -116,8 +105,7 @@ function resample(
 
     u = unit(eltype(x))
     y = TimeseriesTools._mapslices_dims(x; dims) do s
-        itp = interpolate(_plaintimes(s), args...; kwargs...)
-        return Base.invokelatest(itp, target) # Hides the type: inferring the rest with it can take 15 s
+        Base.invokelatest(interpolate(s, args...; kwargs...), target) # Stops inference, which slows the first call
     end
     return y * u
 end
