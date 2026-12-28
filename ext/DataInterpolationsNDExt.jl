@@ -6,7 +6,7 @@ import DataInterpolationsND: NDInterpolation, AbstractInterpolationDimension,
 using DimensionalData
 using TimeseriesTools
 using Unitful
-import TimeseriesTools: interpolate, upsample, resample
+import TimeseriesTools: interpolate, upsample, resample, _withunits
 
 # A type or instance describing how to interpolate one axis. Methods here dispatch on
 # this so they never collide with the 1-D `DataInterpolations` (`AbstractInterpolation`)
@@ -75,7 +75,8 @@ rather than passing through it (roughly, a smoothing followed by spline evaluati
 (default 2) is forwarded per BSpline axis.
 
 Returns an `NDInterpolation`, which is callable on a tuple of target `DimensionalData`
-dimensions to produce a rewrapped array on the new grid.
+dimensions to produce a rewrapped array on the new grid. If a lookup of `x` has units, targets
+are first converted to them, and the `NDInterpolation` is the field `outer` of the result.
 """
 function interpolate(
         x::DimensionalData.AbstractDimArray,
@@ -85,7 +86,7 @@ function interpolate(
     idims = ntuple(ndims(x)) do i
         _build_dim(specs[i], ustrip.(lookup(x, i)); kwargs...)
     end
-    return NDInterpolation(ustrip.(parent(x)), idims)
+    return _withunits(NDInterpolation(ustrip.(parent(x)), idims), lookup(x))
 end
 
 # Evaluate an NDInterpolation on a Cartesian grid given by target dimensions, returning a
@@ -157,7 +158,7 @@ function _nd_targets(x, targets::Tuple)
     return ntuple(ndims(x)) do i
         t = targets[i]
         d = DimensionalData.dims(x, i)
-        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), parent(lookup(t)))) :
+        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), t)) :
             rebuild(d, TimeseriesTools._inunit(lookup(d), t))
     end
 end

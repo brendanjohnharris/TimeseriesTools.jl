@@ -17,6 +17,10 @@ backend is loaded.
   parameterised by `DataInterpolationsND.AbstractInterpolationDimension` types (or
   instances), one per axis.
 
+If a lookup of `x` has units, the result is `itp ∘ conversion`: targets with units are converted,
+and plain numbers count in the lookup units. Functions of the backend need the interpolant itself,
+the field `outer`, which ignores the units of a dimension: `DataInterpolations.derivative(curve.outer, 2.5)`.
+
 Without either loaded, calling this function throws `MethodError`. See
 [`resample`](@ref), [`upsample`](@ref), [`downsample`](@ref), and [`impute`](@ref) for
 the higher-level operations built on top.
@@ -105,6 +109,26 @@ function _inunit(t, x)
     eltype(x) <: Quantity && return x .|> unit(eltype(t)) # Keep ranges regular
     isconcretetype(eltype(x)) && return x
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
+end
+_inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
+_points(l::DimensionalData.Lookup) = parent(l)
+_points(l) = isequal(parent(l), l) ? parent(l) : collect(l) # The `parent` of a view holds other points
+
+# Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
+struct ToUnits{T <: Tuple}
+    lookups::T # Empty, since only their types matter
+end
+(c::ToUnits)(x) = _target(only(c.lookups), x)
+(c::ToUnits{<:NTuple{N, Any}})(xs::NTuple{N, Any}) where {N} = map(_target, c.lookups, xs)
+(c::ToUnits)(x, y, zs...) = c((x, y, zs...))
+Base.show(io::IO, mime::MIME"text/plain", x::ComposedFunction{<:Any, <:ToUnits}) = show(io, mime, x.outer)
+
+_withunits(itp, lookups) = any(_hasunit, lookups) ? itp ∘ ToUnits(map(t -> eltype(t)[], lookups)) : itp
+_hasunit(t) = isconcretetype(eltype(t)) && eltype(t) <: Quantity{<:Real} # Neither mixed nor logarithmic
+_target(t, x) = _hasunit(t) && eltype(x) <: Quantity ? ustrip.(unit(eltype(t)), x) : x
+function _target(t, x::DimensionalData.Dimension)
+    _hasunit(t) && any(v -> v isa Quantity && unit(v) != unit(eltype(t)), lookup(x)) || return x
+    return rebuild(x, _inunit(t, x))
 end
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.

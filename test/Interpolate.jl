@@ -106,6 +106,9 @@ end
     )
     @test yc ≈ sin.(lookup(yc, 𝑡)) atol = 1.0e-3
 
+    @test resample(Timeseries([0.0, 1.0, 0.0, 2.0], 0:3), [0.5, 4.0], LinearInterpolation; extrapolation = ExtrapolationType.Constant) == [0.5, 2]
+    @test upsample(Timeseries([0.0, 1.0, 4.0], [0.0, 1.0, 3.0]), 2, LinearInterpolation) ≈ [0, 0.75, 1.75, 2.875, 4] # Irregular
+
     # * B-splines take a degree and knots, Hermite splines their derivatives in a function
     hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
     for args in ((BSplineInterpolation, 3, :Average), (PCHIPInterpolation,), (hermite,))
@@ -429,4 +432,74 @@ end
     @test upsample(X, 2, LinearInterpolationDimension; degree = 1) isa ToolsArray
     @test resample(X, 0.25, ConstantInterpolationDimension; degree = 1) isa ToolsArray
     @test resample(X, 0.25, BSplineInterpolationDimension; degree = 1) isa ToolsArray
+end
+
+@testitem "Interpolants convert target dimensions" begin
+    using DataInterpolations
+    using Unitful
+
+    t = 0.0:10.0
+    x = Timeseries(t .^ 2, t * u"s") * u"V"
+    hermite(u, t; kwargs...) = CubicHermiteSpline(2 .* t, u, t; kwargs...)
+    for interp in (LinearInterpolation, AkimaInterpolation, PCHIPInterpolation, hermite)
+        curve = TimeseriesTools.interpolate(x, interp)
+        @test parent(curve(𝑡([2000.0, 4000.0]u"ms"))) ≈ [4, 16]
+    end
+
+    curve = @inferred TimeseriesTools.interpolate(x, LinearInterpolation)
+    y = curve(dims(Timeseries(1:3, (2000:1000:4000)u"ms"), 𝑡))
+    @test y isa RegularTimeseries
+    @test parent(y) == [4, 9, 16]
+    @test lookup(y, 𝑡) == (2:4)u"s"
+    @test parent(curve(𝑡(Any[500u"ms", 1u"s", 2]))) == [0.5, 1, 4]
+    @test parent(curve(𝑡(view([1000.0, 2000.0, 3000.0]u"ms", 3:-1:2)))) == [9, 4]
+    z = resample(x, 𝑡(view([1.0, 2.0, 3.0], 3:-1:2)), LinearInterpolation)
+    @test parent(z) == [9, 4]u"V"
+    @test times(z) isa Vector # Not the view, which holds the whole array
+    z = resample(x, 𝑡(ToolsArray([2.0, 3.0]u"s", (Dim{:event}(1:2),))), LinearInterpolation)
+    @test parent(z .* times(z)) == [8, 27]u"V*s" # No event labels in the time axis
+    labeled = rebuild(dims(x, 𝑡), rebuild(lookup(x, 𝑡); metadata = Dict(:id => 1)))
+    @test metadata(dims(curve(labeled), 𝑡)) == Dict(:id => 1)
+    @test_throws Unitful.DimensionError curve(𝑡([2.0, 4.0]u"V"))
+    @test curve(2000.0u"ms") == curve(2.0) == 4
+    @test curve([2.0, 4.0]) == parent(curve(𝑡([2.0, 4.0]))) == [4, 16]
+    @test_throws Exception curve(30u"dBm")
+    warm = Timeseries([0.0, 1.0, 2.0], [0.0, 1.0, 2.0]u"°C")
+    @test TimeseriesTools.interpolate(warm, LinearInterpolation)((273.15:275.15)u"K") ≈ [0, 1, 2]
+    @test DataInterpolations.derivative(curve.outer, 2.5) == 5
+    @test sprint(show, MIME("text/plain"), curve) == sprint(show, MIME("text/plain"), curve.outer)
+    @test TimeseriesTools.interpolate(ustripall(x), LinearInterpolation) isa LinearInterpolation
+    long = Timeseries(1.0:1000, collect(1.0:1000)u"s")
+    @test Base.summarysize(TimeseriesTools.interpolate(long, LinearInterpolation).inner) < 1000 # Without the lookup
+
+    strict(u::Vector, t::Vector; kwargs...) = LinearInterpolation(u, t; kwargs...)
+    @test parent(TimeseriesTools.interpolate(x, strict)(𝑡([2000.0]u"ms"))) == [4]
+    gappy = Timeseries([0.0, missing, 4.0], (0:2)u"s")
+    @test parent(TimeseriesTools.interpolate(gappy, LinearInterpolation)(𝑡([1000]u"ms"))) == [2]
+    mixed = 𝑡(DimensionalData.Sampled(Quantity{Float64}[0.0u"s", 1000.0u"ms"]; order = DimensionalData.ForwardOrdered()))
+    @test parent(TimeseriesTools.interpolate(ToolsArray([0.0, 1.0], (mixed,)), LinearInterpolation)(𝑡([500.0]u"ms"))) == [0.5]
+end
+
+@testitem "N-D interpolants convert target dimensions" begin
+    using DataInterpolationsND
+    using Unitful
+
+    u = [i + 10j for i in 0.0:5.0, j in 0.0:4.0]
+    x = Timeseries(u, (0:5)u"ms", Dim{:depth}((0:4)u"mm")) * u"V"
+    targets = (𝑡([0.001, 0.002]u"s"), Dim{:depth}([0.003]u"m"))
+    grid = TimeseriesTools.interpolate(x, LinearInterpolationDimension)
+    @test parent(grid(targets)) ≈ [31; 32;;]
+    @test parent(grid((𝑡([1, 2]), Dim{:depth}([3])))) == [31; 32;;]
+    @test parent(resample(x, (𝑡(view([0, 1, 2], 2:3)), [3]), LinearInterpolationDimension)) == [31; 32;;]u"V"
+    @test grid((0.001u"s", 0.003u"m")) ≈ grid(0.001u"s", 0.003u"m") ≈ grid(1.0, 3.0) == 31
+    @test_throws Unitful.DimensionError grid((targets[1], Dim{:depth}([3]u"s")))
+    @test_throws ArgumentError grid((targets..., Var([1])))
+    @test grid.outer isa NDInterpolation
+
+    x = Timeseries(u, (0:5)u"ms", Var(0:4)) # units on one axis only
+    @test parent(TimeseriesTools.interpolate(x, LinearInterpolationDimension)((targets[1], Var([3])))) ≈ [31; 32;;]
+    x = Timeseries(u, 0:5, Dim{:depth}((0:4)u"mm"))
+    @test TimeseriesTools.interpolate(x, LinearInterpolationDimension)((1, 0.003u"m")) ≈ 31
+    x = Timeseries([1.0 2.0; 3.0 4.0], (0:1)u"s", Dim{:loss}([0.0, 10.0]u"dB_p/m"))
+    @test parent(upsample(x, 2, LinearInterpolationDimension; dims = 1)) == [1 2; 2 3; 3 4]
 end

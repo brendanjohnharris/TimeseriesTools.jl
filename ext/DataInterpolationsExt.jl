@@ -5,7 +5,7 @@ using DimensionalData
 import DimensionalData: AbstractDimArray, Dimension
 using TimeseriesTools
 using Unitful
-import TimeseriesTools: interpolate, resample, impute
+import TimeseriesTools: interpolate, resample, impute, _withunits
 
 function interpolate(
         x::DimensionalData.AbstractDimVector,
@@ -14,10 +14,11 @@ function interpolate(
     )
     DimensionalData.isforward(x) ||
         throw(ArgumentError("`interpolate` only supports forward-ordered data"))
-    return interp(
+    itp = interp(
         parent(x) .|> ustrip, x |> lookup |> only .|> ustrip, args...; extrapolation,
         kwargs...
     )
+    return _withunits(itp, lookup(x))
 end
 function (itp::AbstractInterpolation)(x::DimensionalData.Dimension; kwargs...)
     return DimensionalData.dimconstructor((x,))(
@@ -95,7 +96,7 @@ function resample(
     )
     d_old = DimensionalData.dims(x, dims)
     target = if t_new isa DimensionalData.Dimension
-        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), parent(lookup(t_new))))
+        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), t_new))
     elseif t_new isa Number
         rebuild(d_old, TimeseriesTools._regular_grid(lookup(d_old), t_new))
     else
@@ -104,7 +105,7 @@ function resample(
 
     u = unit(eltype(x))
     y = TimeseriesTools._mapslices_dims(x; dims) do s
-        interpolate(s, args...; kwargs...)(target)
+        Base.invokelatest(interpolate(s, args...; kwargs...), target) # Stops inference, which slows the first call
     end
     return y * u
 end
