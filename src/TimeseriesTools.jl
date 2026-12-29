@@ -153,8 +153,9 @@ Bootstrap an arbitrary `average` function over `x`, returning
 `using Bootstrap`).
 
 Uses balanced sampling with `N` resamples and a bias-corrected accelerated (BCa) interval at the
-`confint` level. Missing and nonfinite samples are dropped. Fewer than five remaining
-values give `NaN` estimates and limits. Arrays retain the dimensions outside `dims`.
+`confint` level. `missing` and `NaN` are dropped. Fewer than five remaining
+values give `NaN` estimates and limits. Infinite values are kept: filter them first to leave them out.
+The limits are `NaN` if the average is infinite, or becomes infinite without one of the samples. Arrays retain the dimensions outside `dims`.
 Reducing all dimensions returns the same result as passing a vector.
 """
 function bootstrapaverage end
