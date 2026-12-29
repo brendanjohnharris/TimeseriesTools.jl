@@ -8,6 +8,7 @@ All notable changes to TimeseriesTools.jl.
 Fixed:
 
 - The default spectrum of a spike train was the periodogram of the whole train since v0.10.0. It missed rhythms between the requested frequencies, and its noise did not decrease with the length of the train. It now averages the periodograms of segments as long as the inverse of the frequency spacing. Trains no longer than that give the same values as before. Recompute spectra made with v0.10.0 or v0.10.1 without a `method`.
+- The spectrum of a spike train with a function as its `method` could need far more lags than in v0.9.0 (since v0.10.0): 800,000 rather than 800 for a kernel of width 5 and plain times in ms. The new keyword `σ` takes the width of the kernel. It also sets the width of the default Gaussian.
 - `resample` onto a dimension dropped its intervals, bounds, metadata, and categories, and `resample(x, lookup(x, 1))` gave an irregular series if the lookup has units (since v0.10.0).
 - `closeneighbours` and `stoic` left out more pairs of spikes exactly `Δt` apart than v0.9.0, owing to rounding (since v0.10.0).
 - The bootstrap functions dropped infinite values (since v0.10.0). They now keep them: the median of `[1, 2, 3, 4, 5, 6, Inf, Inf, Inf]` is 5 with an upper limit of `Inf`. If the average is infinite, or becomes infinite without one of the samples, the limits are `NaN` (an error in v0.9.0). `NaN` and `missing` are still dropped.

@@ -56,6 +56,20 @@ end
     @test energyspectrum(x, fs; method = stoic(; σ = 0.05)) ≈ 4G ./ energy(G, fs) rtol = 1.0e-3
     @test_throws ArgumentError energyspectrum(x, 0.5:0.1:1.4; method = stoic(; σ = 0.05))
 
+    # `σ` is the width of the default Gaussian, and sets the lags of an overlap function
+    @test energyspectrum(x, fs; σ = 0.05) ≈ 4G ./ energy(G, fs)
+    calls = Ref(0)
+    counted(σ) = (a, b) -> (calls[] += 1; stoic(a, b; σ))
+    S = energyspectrum(x, fs; method = counted(0.05), σ = 0.05)
+    @test calls[] == 400 # 2 / (0.05 * 0.1)
+    @test S ≈ energyspectrum(x, fs; σ = 0.05) rtol = 1.0e-3
+    calls[] = 0
+    @test parent(energyspectrum(spiketrain(1000ts), fs / 1000; method = counted(50), σ = 50)) ≈ 1000parent(S)
+    @test calls[] == 400
+    @test parent(powerspectrum(X, fs * u"Hz"; method = stoic(; σ = 50u"ms"), σ = 50u"ms")) ≈ parent(powerspectrum(x, fs; method = stoic(; σ = 0.05), σ = 0.05))
+    @test_throws ArgumentError energyspectrum(x, fs; method = counted(0.05), σ = 0)
+    @test_throws Unitful.DimensionError energyspectrum(X, fs * u"Hz"; σ = 0.05)
+
     fs = 0:0.1:1
     @test parent(energyspectrum(X, fs * u"Hz")) ≈ parent(energyspectrum(x, fs)) * u"s"
     @test parent(powerspectrum(X, fs * u"Hz"; method = :schild)) ≈ parent(powerspectrum(x, fs; method = :schild))

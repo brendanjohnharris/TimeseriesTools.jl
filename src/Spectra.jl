@@ -127,7 +127,7 @@ end
 """
     energyspectrum(x::RegularTimeseries, f_min=samplingrate(x)/clamp(size(x, 1)÷4, 2, 1000); kwargs...)
 
-    energyspectrum(x::UnivariateSpikeTrain, frequencies; method = :gaussian)
+    energyspectrum(x::UnivariateSpikeTrain, frequencies; method = :gaussian, σ = 0.005)
 
 Computes the average energy spectrum of a regularly sampled time series `x`.
 At least two samples are required. Two-sample windows use equal weights.
@@ -139,9 +139,10 @@ upper frequency. The default averages the periodograms of consecutive segments o
 train, each as long as the inverse of the frequency spacing, so that a rhythm between two
 frequencies appears at both. The mean rate then reaches only the frequency 0, unless the range
 misses the multiples of its spacing. The average is multiplied by the squared Fourier
-amplitude of a Gaussian of width 0.005 (5 ms for unitful times). Use
+amplitude of a Gaussian of width `σ` (5 ms by default for unitful times). Use
 `method = :schild` for the periodogram of the whole train, without the Gaussian. A function computes the overlap with
-a shifted train on a sampled lag grid, and requires a range starting at zero.
+a shifted train on a sampled lag grid, and requires a range starting at zero. Set `σ` to the width of its
+kernel, since the lags are at most `σ / 2` apart: `energyspectrum(x, f; method = stoic(; σ = 5), σ = 5)`.
 Normalization counts missing mirror frequencies and gives the number of spikes
 as integrated energy. A band of spectral zeros returns zeros.
 """
@@ -258,7 +259,7 @@ end
 
 function _energyspectrum(
         x::SpikeTrain{T, 1} where {T}, frange::AbstractRange;
-        method = :gaussian, kwargs...
+        method = :gaussian, σ = eltype(spiketimes(x)) <: Quantity ? 0.005u"s" : 0.005, kwargs...
     )
     t = spiketimes(x)
     n = length(t)
@@ -268,8 +269,8 @@ function _energyspectrum(
 
     u = unit(eltype(t))
     n == 0 && return Spectrum(frange, Dim{:window}([1]), zeros(nfft, 1) * u; kwargs...)
-    σ = eltype(t) <: Quantity ? 0.005u"s" : 0.005
     if method isa Function
+        σ > zero(σ) || throw(ArgumentError("`σ` must be positive"))
         iszero(first(frange)) || throw(ArgumentError("the frequencies must start at 0 for an overlap function"))
         first(times(x)) > last(times(x)) && (x = reverse(x))
         m = max(2nfft - 1, ceil(Int, 2 / uconvert(NoUnits, σ * df))) # Resolve narrow overlaps even at low frequencies
