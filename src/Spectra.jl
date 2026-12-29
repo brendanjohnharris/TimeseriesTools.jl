@@ -135,9 +135,12 @@ At least two samples are required. Two-sample windows use equal weights.
 See [`_energyspectrum`](@ref).
 
 For spikes, supply a range with finite nonzero spacing or a pair of spacing and
-upper frequency. The default multiplies the periodogram by the squared Fourier
+upper frequency. The default averages the periodograms of consecutive segments of the
+train, each as long as the inverse of the frequency spacing, so that a rhythm between two
+frequencies appears at both. The mean rate then reaches only the frequency 0, unless the range
+misses the multiples of its spacing. The average is multiplied by the squared Fourier
 amplitude of a Gaussian of width 0.005 (5 ms for unitful times). Use
-`method = :schild` for the periodogram alone. A function computes the overlap with
+`method = :schild` for the periodogram of the whole train, without the Gaussian. A function computes the overlap with
 a shifted train on a sampled lag grid, and requires a range starting at zero.
 Normalization counts missing mirror frequencies and gives the number of spikes
 as integrated energy. A band of spectral zeros returns zeros.
@@ -245,6 +248,15 @@ function spikefft(fs, t::UnivariateSpikeTrain, method = :schild)
     return fs isa Number ? F(fs) : Spectrum(fs, F.(fs))
 end
 
+# Times since the first spike, split into segments of length `L` that hold at least one spike
+function _segments(t, L)
+    t = sort(_spiketime.(t))
+    t = float.(t .- first(t))
+    k = ceil.(Int, uconvert.(NoUnits, t ./ L)) # A spike on an edge belongs to the segment before
+    k[k .== 0] .= 1
+    return [view(t, searchsorted(k, i)) for i in unique(k)]
+end
+
 function _energyspectrum(
         x::SpikeTrain{T, 1} where {T}, frange::AbstractRange;
         method = :gaussian, kwargs...
@@ -265,12 +277,13 @@ function _energyspectrum(
         τs = (-(m ÷ 2):((m - 1) ÷ 2)) ./ (m * df)
         ρ = [method(x, 𝒯(τ)(x)) for τ in τs]
         S̄ = abs.(rfft(ustripall(ρ)))[1:nfft]
-    else
-        S̄ = abs2.(spikefft(frange, t, Val(method === :gaussian ? :schild : method)))
+    elseif method === :gaussian
+        S̄ = sum(s -> abs2.(spikefft(frange, s, Val(:schild))), _segments(t, inv(df)))
         maximum(S̄) ≤ (n * eps(Float64))^2 && fill!(S̄, 0)
-        if method === :gaussian
-            S̄ .*= exp.(-(2π .* uconvert.(NoUnits, σ .* frange)) .^ 2)
-        end
+        S̄ .*= exp.(-(2π .* uconvert.(NoUnits, σ .* frange)) .^ 2)
+    else
+        S̄ = abs2.(spikefft(frange, t, Val(method)))
+        maximum(S̄) ≤ (n * eps(Float64))^2 && fill!(S̄, 0)
     end
 
     E = sum((-f in frange ? s : 2s) for (f, s) in zip(frange, S̄)) * df

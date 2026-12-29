@@ -263,8 +263,47 @@ end
     @test_throws ArgumentError energyspectrum(Timeseries([1.0], 1:1))
 end
 
+@testitem "Spike spectra of long trains" begin
+    using Random, Statistics, Unitful
+    fs = 0:0.5:49.5
+    s = cumsum(randexp(Xoshiro(1), 4000) ./ 20) # A constant rate of 20 Hz for 200 s
+    G = exp.(-(0.01π .* fs) .^ 2)
+    flat = (parent(energyspectrum(spiketrain(s), fs)) ./ G)[2:end]
+    @test std(flat) < 0.15mean(flat) # The periodogram of the whole train gives about 1
+    @test maximum(flat) < 1.6mean(flat)
+    @test energyspectrum(spiketrain(s), fs; method = :schild)[2:end] |> v -> std(v) > 0.7mean(v)
+
+    for f0 in (10.0, 10.1, 10.25, 10.4) # Rhythms at and between the frequencies
+        r = (0:1999) ./ f0 .+ 0.002 .* randn(Xoshiro(7), 2000)
+        x = spiketrain(sort([r; s[s .< maximum(r)]]))
+        S = powerspectrum(x, fs)
+        band = S[𝑓(2 .. 18)]
+        @test abs(freqs(band)[argmax(parent(band))] - f0) ≤ 0.25
+        @test maximum(band) > 5median(band)
+        E = energyspectrum(x, fs)
+        @test (2sum(E) - E[1]) * step(fs) ≈ length(x)
+    end
+
+    # Segments of 2 s, closed on the right
+    a = [0.0, 0.5, 2.0, 2.25, 3.5, 7.0]
+    P = sum(b -> abs2.([sum(cispi.(-2f .* b)) for f in fs]), (a[1:3], a[4:5], a[6:6])) .* G
+    expected = 6P ./ ((2sum(P) - P[1]) * step(fs))
+    @test parent(energyspectrum(spiketrain(a), fs)) ≈ expected
+    @test parent(energyspectrum(spiketrain(a .+ 2^30), fs)) ≈ expected
+    @test parent(energyspectrum(reverse(spiketrain(a)), fs)) ≈ expected
+    @test parent(energyspectrum(spiketrain(1000a * u"ms"), fs * u"Hz")) ≈ expected * u"s"
+end
+
 @testitem "Spike windows and kernels" begin
-    using Unitful
+    using Unitful, SparseArrays
+    # Pairs at the end of the window, where 1.1 == 1.0 + 0.1 but 1.1 - 1.0 > 0.1
+    @test nnz(closeneighbours([1.1], [1.0]; Δt = 0.1)) == nnz(closeneighbours([1.0], [1.1]; Δt = 0.1)) == 1
+    @test stoic([1.1], [1.0]; σ = 0.1, Δt = 0.1) ≈ exp(-1 / 4)
+    @test nnz(closeneighbours([1.1]u"s", [1.0]u"s"; Δt = 0.1u"s")) == 1
+    @test nnz(closeneighbours([1.1], [1.0]; Δt = 0.09)) == 0
+    ticks = 1:200
+    n = [count(j -> (k + j) / 1000 ≤ k / 1000 + 0.005 && k + j in ticks, 1:5) for k in ticks]
+    @test nnz(closeneighbours(ticks ./ 1000, ticks ./ 1000; Δt = 0.005)) == length(ticks) + 2sum(n)
     @test stoic(Int8[-100], Int8[100]; σ = 100) ≈ exp(-1)
     @test closeneighbours(Int8[-100], Int8[100]; Δt = 200)[1, 1] == 200
     @test closeneighbours(Real[1], Real[1.5]; Δt = 1)[1, 1] == 0.5

@@ -9,6 +9,9 @@ _spiketime(t::Integer) = signed(widen(t)) # Differences must fit, including acro
 _spiketime(t::Union{Float16, Float32}) = Float64(t)
 _spiketime(t::Unitful.Quantity) = _spiketime(ustrip(t)) * unit(t)
 
+# Whether `t` lies after the window of `s`. Adding keeps the ends of floating windows inclusive
+_past(t, s, window) = ustrip(t) isa Integer && ustrip(s) isa Integer ? t - s > window : t > s + window
+
 normal(σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* float.(x) .^ 2 ./ float(σ)^2)
 normal(μ, σ) = x -> (1 / (σ * sqrt(2π))) .* exp.(-0.5 .* (x .- μ) .^ 2 ./ (σ^2))
 npi(σ) = normal(sqrt(2) * σ) # The integral of the product of two gaussians with separation `x` and equal variance σ²
@@ -73,7 +76,6 @@ function sttc(a, b; Δt = eltype(a) <: Quantity ? 0.025u"s" : 0.025, τ = 0)
     a, b = _spiketime.(a), _spiketime.(b)
     iszero(τ) || (b = b .+ _spiketime(τ))
     window = _spiketime(Δt)
-    past(t, s) = ustrip(s) isa Integer ? t - s > window : t > s + window # Keep floating window endpoints inclusive
 
     T = max(last(a), last(b)) - min(first(a), first(b)) + 2 * window # Duration of the recording
     iszero(T) && return 1.0 # All spikes coincide, and `Δt = 0`
@@ -83,20 +85,20 @@ function sttc(a, b; Δt = eltype(a) <: Quantity ? 0.025u"s" : 0.025, τ = 0)
     i = 1 # Keep track of which spikes are behind us
     Na = 0
     for _a in a
-        while past(_a, b[i]) && i < length(b)
+        while _past(_a, b[i], window) && i < length(b)
             i += 1
         end
-        if !past(_a, b[i]) && !past(b[i], _a)
+        if !_past(_a, b[i], window) && !_past(b[i], _a, window)
             Na += 1
         end
     end
     i = 1
     Nb = 0
     for _b in b
-        while past(_b, a[i]) && i < length(a)
+        while _past(_b, a[i], window) && i < length(a)
             i += 1
         end
-        if !past(_b, a[i]) && !past(a[i], _b)
+        if !_past(_b, a[i], window) && !_past(a[i], _b, window)
             Nb += 1
         end
     end
@@ -164,18 +166,19 @@ function mapneighbours!(x, y, f!; Δt)
     a = c ? x : y
     b = c ? y : x
     lb = length(b)
+    window = _spiketime(Δt)
 
     _j = 1 # Keep track of which spikes are behind us
     for i in eachindex(a)
         t = _spiketime(a[i])
-        while _j < lb && t - _spiketime(b[_j]) > Δt
+        while _j < lb && _past(t, _spiketime(b[_j]), window)
             _j += 1
         end
         j = _j # Catch up
         while j ≤ lb
-            d = abs(t - _spiketime(b[j]))
-            d ≤ Δt || break
-            f!(d, i, j)
+            s = _spiketime(b[j])
+            (_past(t, s, window) || _past(s, t, window)) && break
+            f!(abs(t - s), i, j)
             j += 1
         end
     end
