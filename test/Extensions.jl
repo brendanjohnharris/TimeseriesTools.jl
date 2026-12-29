@@ -158,6 +158,8 @@ end
     m = bootstrapmedian([1:5; fill(Inf, 4)]) # Infinite without one of the first five
     @test m.average == 5 && all(isnan, limits(m))
     @test isnan(bootstrapmean([-Inf; 1:6; Inf]).average)
+    m = bootstrapaverage(x -> mean(log, x), 0:6)
+    @test m.average == -Inf && all(isnan, limits(m))
     @test bootstrapmean([[1.0:6; Inf] 1.0:7]).average ≈ [Inf, 4]
     @test all(isnan, bootstrapmean(zeros(Int, 0, 2)).average)
     v = bootstrapmean([1 2; 3 4; 5 6]u"V").average

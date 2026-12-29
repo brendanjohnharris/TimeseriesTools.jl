@@ -189,6 +189,8 @@ end
     @test lookup(y, 2) isa DimensionalData.Categorical && y == [1.5 2.5; 2.5 3.5]
 
     # * also if the unit changes
+    @test parent(resample(xu, 𝑡(Number[500u"ms", 1u"s", 1.5u"s"]))) ≈ sin.([0.5, 1, 1.5]) atol = 1.0e-3
+    @test parent(resample(xu, 𝑡(Any[500u"ms", 1u"s", 1.5u"s"]))) ≈ sin.([0.5, 1, 1.5]) atol = 1.0e-3
     ms(x; kwargs...) = 𝑡(DimensionalData.Sampled(x * u"ms"; order = DimensionalData.ForwardOrdered(), kwargs...))
     starts, centers = Intervals(Start()), Intervals(Center())
     for d in (
