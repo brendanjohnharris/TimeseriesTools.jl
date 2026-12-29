@@ -1,3 +1,4 @@
+import DimensionalData.Dimensions: Lookups
 export interpolate, upsample, downsample, resample
 
 # * `interpolate`, `resample` and `downsample` are expanded in `ext/DataInterpolationsExt.jl`
@@ -31,7 +32,8 @@ function interpolate end
     resample(x, target, args...; dims = 1, kwargs...)
 
 Evaluate an interpolant of `x` on `target`, returning a new series with the same
-non-interpolated dimensions. Unitful targets are converted to each lookup unit. Method-only function: provided by extensions.
+non-interpolated dimensions. Unitful targets are converted to each lookup unit, and a target dimension or
+lookup keeps its sampling, bounds, and metadata. Method-only function: provided by extensions.
 
 - `using DataInterpolations`: per-axis resampling along `dims = 1`. `target` may be an
   `AbstractVector` of new sample points, a `DimensionalData.Dimension`, or a `Number`
@@ -111,7 +113,20 @@ function _inunit(t, x)
     return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
 end
 _inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
-_points(l::DimensionalData.Lookup) = parent(l)
+function _inunit(t, x::DimensionalData.Lookup)
+    y = _inunit(t, parent(x))
+    eltype(y) === eltype(x) && return x # Nothing to convert
+    x isa Lookups.AbstractSampled || return rebuild(x; data = y)
+    return rebuild(x; data = y, span = _inunit(t, x, y, Lookups.span(x)))
+end
+_inunit(t, x, y, span) = span
+_inunit(t, x, y, span::Lookups.Explicit) = Lookups.Explicit(_inunit(t, Lookups.val(span)))
+_inunit(t, x, y, span::Lookups.Irregular) = Lookups.Irregular(map(b -> isnothing(b) ? b : _inunit(t, b), span.bounds))
+function _inunit(t, x, y, span::Lookups.Regular)
+    y isa AbstractRange && return Lookups.Regular(step(y))
+    return Lookups.Regular(_inunit(t, first(x) + step(span)) - first(y))
+end
+_points(l::DimensionalData.Lookup) = l
 _points(l) = isequal(parent(l), l) ? parent(l) : collect(l) # The `parent` of a view holds other points
 
 # Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
