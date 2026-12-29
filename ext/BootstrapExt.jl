@@ -2,6 +2,7 @@ module BootstrapExt
 using Bootstrap
 using Statistics
 using Unitful
+using DimensionalData: AbstractDimArray, metadata, rebuild
 import TimeseriesTools: bootstrapaverage, bootstrapmedian, bootstrapmean, nansafe
 
 function bootstrapaverage(
@@ -30,9 +31,9 @@ function bootstrapaverage(average, X::AbstractArray; dims = 1, kwargs...)
     isempty(negdims) && return bootstrapaverage(average, vec(X); kwargs...)
     slices = eachslice(X; dims = negdims)
     T = nonmissingtype(eltype(X))
-    μ = similar(slices, T === Union{} ? Float64 : float(T))
-    σl = similar(μ)
-    σh = similar(μ)
+    μ = similar(slices, T === Union{} ? Float64 : T <: Number ? float(T) : T)
+    X isa AbstractDimArray && (μ = rebuild(μ; metadata = metadata(X)))
+    σl, σh = copy(μ), copy(μ) # Unlike `similar`, keeps the metadata
     Threads.@threads for (i, x) in collect(enumerate(slices))
         μ[i], (σl[i], σh[i]) = bootstrapaverage(average, x[:]; kwargs...)
     end
