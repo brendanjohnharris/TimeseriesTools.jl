@@ -13,7 +13,7 @@ Fixed:
 - The bootstrap functions dropped infinite values (since v0.10.0). They now keep them: the median of `[1, 2, 3, 4, 5, 6, Inf, Inf, Inf]` is 5 with an upper limit of `Inf`. If the average is infinite, or becomes infinite without one of the samples, the limits are `NaN` (an error in v0.9.0). `NaN` and `missing` are still dropped.
 - The bootstrap averages of an array dropped its metadata, and threw an error for the element type `Any` (since v0.10.0).
 - `findpeaks` accepted a window of zero or less (since v0.10.0). It throws a `DomainError` again.
-- The interpolant of a series with units took no keywords (`name`, `metadata`) and could not write into an array, `curve(out, times)` (since v0.10.0).
+- The interpolant of a series with units took no keywords (`name`, `metadata`) and could not write into an array, `curve(out, times)` (since v0.10.1).
 
 
 ## v0.10.1 (2026-12-28)
