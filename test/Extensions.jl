@@ -161,6 +161,13 @@ end
     m = bootstrapaverage(x -> mean(log, x), 0:6)
     @test m.average == -Inf && all(isnan, limits(m))
     @test bootstrapmean([[1.0:6; Inf] 1.0:7]).average ≈ [Inf, 4]
+
+    # Arrays keep their metadata, and need no concrete element type
+    B = rebuild(Timeseries(rand(30, 2), 1:30, Var(1:2)); metadata = Dict(:id => 1))
+    m = bootstrapmean(B)
+    @test all(a -> metadata(a) == Dict(:id => 1) && dims(a) == dims(B, (Var,)), (m.average, m.confint...))
+    @test m.confint.lower !== m.confint.upper && all(m.confint.lower .< m.average .< m.confint.upper)
+    @test only(bootstrapmean(reshape(Any[1.0:6;], 6, 1)).average) ≈ 3.5
     @test all(isnan, bootstrapmean(zeros(Int, 0, 2)).average)
     v = bootstrapmean([1 2; 3 4; 5 6]u"V").average
     @test all(isnan, v) && unit(eltype(v)) == u"V"

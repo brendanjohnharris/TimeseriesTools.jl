@@ -226,4 +226,5 @@ end
     @test parent(maskpeaks(permutedims(X, (2, 1)); dims = 2)) == [0 1 0 2 0; 0 0 1 1 0]
     a = Timeseries([0.0, 2.0, 0.0, 1.0, 0.0], 1:5)
     @test findpeaks(a; strict = false, minprom = step)[1] == [2.0, 1.0]
+    @test_throws DomainError findpeaks(a, 0)
 end

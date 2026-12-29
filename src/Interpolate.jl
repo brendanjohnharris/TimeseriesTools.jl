@@ -147,6 +147,9 @@ end
 (c::ToUnits)(x) = _target(only(c.units), x)
 (c::ToUnits{<:NTuple{N, Any}})(xs::NTuple{N, Any}) where {N} = map(_target, c.units, xs)
 (c::ToUnits)(x, y, zs...) = c((x, y, zs...))
+# `∘` passes keywords to the inner function; these are for the interpolant
+(c::ComposedFunction{<:Any, <:ToUnits})(x...; kwargs...) = c.outer(c.inner(x...); kwargs...)
+(c::ComposedFunction{<:Any, <:ToUnits{<:Tuple{Any}}})(out::AbstractArray, x; kwargs...) = c.outer(out, c.inner(x); kwargs...)
 Base.show(io::IO, mime::MIME"text/plain", x::ComposedFunction{<:Any, <:ToUnits}) = show(io, mime, x.outer)
 
 _withunits(itp, units) = all(u -> u isa typeof(NoUnits), units) ? itp : itp ∘ ToUnits(units)

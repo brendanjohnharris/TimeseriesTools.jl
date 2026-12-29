@@ -112,7 +112,8 @@ end
 
     # * B-splines take a degree and knots, Hermite splines their derivatives in a function
     hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
-    for args in ((BSplineInterpolation, 3, :Average), (PCHIPInterpolation,), (hermite,))
+    knots = pkgversion(DataInterpolations) < v"10" ? (:ArcLen, :Average) : (:Average,)
+    for args in ((BSplineInterpolation, 3, knots...), (PCHIPInterpolation,), (hermite,))
         @test resample(x, 0.25, args...) ≈ sin.(0:0.25:10) atol = 1.0e-2
     end
 
@@ -506,6 +507,11 @@ end
     labeled = rebuild(dims(x, 𝑡), rebuild(lookup(x, 𝑡); metadata = Dict(:id => 1)))
     @test metadata(dims(curve(labeled), 𝑡)) == Dict(:id => 1)
     @test_throws Unitful.DimensionError curve(𝑡([2.0, 4.0]u"V"))
+    named = curve(𝑡([2.0, 4.0]u"s"); name = :v, metadata = Dict(:id => 1))
+    @test DimensionalData.name(named) == :v && metadata(named) == Dict(:id => 1)
+    out = zeros(2)
+    curve(out, [2000.0, 4000.0]u"ms")
+    @test out == [4, 16]
     @test curve(2000.0u"ms") == curve(2.0u"s") == curve.outer(2.0) == 4
     @test curve([2.0, 4.0]u"s") == parent(curve(𝑡([2.0, 4.0]u"s"))) == curve.outer([2.0, 4.0]) == [4, 16]
     @test_throws Exception curve(30u"dBm")
