@@ -18,9 +18,12 @@ backend is loaded.
   parameterised by `DataInterpolationsND.AbstractInterpolationDimension` types (or
   instances), one per axis.
 
-If a lookup of `x` has units, the result is `itp ∘ conversion`: targets with units are converted,
-and plain numbers count in the lookup units. Functions of the backend need the interpolant itself,
-the field `outer`, which ignores the units of a dimension: `DataInterpolations.derivative(curve.outer, 2.5)`.
+Targets are converted to the units of the lookups of `x`, and throw a `DimensionError` if they
+cannot be: `curve(2)` if the times are in seconds, or `curve(2u"s")` if they are plain numbers.
+
+If a lookup of `x` has units, the result is `itp ∘ conversion`. The interpolant itself is the field `outer`,
+which takes plain numbers in the lookup units. Functions of the backend need it:
+`DataInterpolations.derivative(curve.outer, 2.5)`.
 
 Without either loaded, calling this function throws `MethodError`. See
 [`resample`](@ref), [`upsample`](@ref), [`downsample`](@ref), and [`impute`](@ref) for
@@ -32,7 +35,8 @@ function interpolate end
     resample(x, target, args...; dims = 1, kwargs...)
 
 Evaluate an interpolant of `x` on `target`, returning a new series with the same
-non-interpolated dimensions. Unitful targets are converted to each lookup unit, and a target dimension or
+non-interpolated dimensions. Targets are converted to each lookup unit, and throw a
+`DimensionError` if they cannot be. A target dimension or
 lookup keeps its sampling, bounds, and metadata. Method-only function: provided by extensions.
 
 - `using DataInterpolations`: per-axis resampling along `dims = 1`. `target` may be an
@@ -104,47 +108,55 @@ end
 # A regular grid spanning `t` with step `dt`, from `first(t)` up to (not exceeding) `last(t)`.
 # `stop` is a soft bound that `range` snaps to the last whole step. Shared by the
 # interpolation extensions for `Number`-period resampling.
-_regular_grid(t, dt) = range(start = first(t), step = _inunit(t, dt), stop = last(t))
+_regular_grid(t, dt) = range(start = first(t), step = _inunit(_axisunit(t), dt), stop = last(t))
 
-# The points or period `x` in the unit of the lookup `t`, since the interpolants strip units
-function _inunit(t, x)
-    eltype(x) <: Quantity && return x .|> unit(eltype(t)) # Keep ranges regular
-    isconcretetype(eltype(x)) && return x
-    return map(v -> v isa Quantity ? uconvert(unit(eltype(t)), v) : v, x)
+# The unit of the lookup `t`: `NoUnits` for plain numbers, and `nothing` for times or logarithmic scales
+function _axisunit(t)
+    T = eltype(t)
+    isconcretetype(T) && return T <: Union{Real, Quantity{<:Real}} ? unit(T) : nothing
+    return !isempty(t) && all(v -> v isa Union{Real, Quantity{<:Real}}, t) ? unit(first(t)) : nothing
 end
-_inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
-function _inunit(t, x::DimensionalData.Lookup)
-    y = _inunit(t, parent(x))
+
+# The points or period `x` in the unit `u` of a lookup. Throws a `DimensionError` if they do not match
+function _inunit(u, x)
+    (isnothing(u) || eltype(x) <: Real && u === NoUnits) && return x
+    isconcretetype(eltype(x)) || return map(v -> v isa Number ? uconvert(u, v) : v, x)
+    return eltype(x) <: Number ? x .|> u : x # Keep ranges regular
+end
+_inunit(u, x::DimensionalData.Dimension) = _inunit(u, _points(lookup(x)))
+function _inunit(u, x::DimensionalData.Lookup)
+    y = _inunit(u, parent(x))
     eltype(y) === eltype(x) && return x # Nothing to convert
     x isa Lookups.AbstractSampled || return rebuild(x; data = y)
-    return rebuild(x; data = y, span = _inunit(t, x, y, Lookups.span(x)))
+    return rebuild(x; data = y, span = _inunit(u, x, y, Lookups.span(x)))
 end
-_inunit(t, x, y, span) = span
-_inunit(t, x, y, span::Lookups.Explicit) = Lookups.Explicit(_inunit(t, Lookups.val(span)))
-_inunit(t, x, y, span::Lookups.Irregular) = Lookups.Irregular(map(b -> isnothing(b) ? b : _inunit(t, b), span.bounds))
-function _inunit(t, x, y, span::Lookups.Regular)
+_inunit(u, x, y, span) = span
+_inunit(u, x, y, span::Lookups.Explicit) = Lookups.Explicit(_inunit(u, Lookups.val(span)))
+_inunit(u, x, y, span::Lookups.Irregular) = Lookups.Irregular(map(b -> isnothing(b) ? b : _inunit(u, b), span.bounds))
+function _inunit(u, x, y, span::Lookups.Regular)
     y isa AbstractRange && return Lookups.Regular(step(y))
-    return Lookups.Regular(_inunit(t, first(x) + step(span)) - first(y))
+    return Lookups.Regular(_inunit(u, first(x) + step(span)) - first(y))
 end
 _points(l::DimensionalData.Lookup) = l
 _points(l) = isequal(parent(l), l) ? parent(l) : collect(l) # The `parent` of a view holds other points
 
-# Converts the targets of a curve or grid of plain numbers to the units of the `lookups`
+# Converts the targets of a curve or grid of plain numbers to the units of its lookups
 struct ToUnits{T <: Tuple}
-    lookups::T # Empty, since only their types matter
+    units::T
 end
-(c::ToUnits)(x) = _target(only(c.lookups), x)
-(c::ToUnits{<:NTuple{N, Any}})(xs::NTuple{N, Any}) where {N} = map(_target, c.lookups, xs)
+(c::ToUnits)(x) = _target(only(c.units), x)
+(c::ToUnits{<:NTuple{N, Any}})(xs::NTuple{N, Any}) where {N} = map(_target, c.units, xs)
 (c::ToUnits)(x, y, zs...) = c((x, y, zs...))
 Base.show(io::IO, mime::MIME"text/plain", x::ComposedFunction{<:Any, <:ToUnits}) = show(io, mime, x.outer)
 
-_withunits(itp, lookups) = any(_hasunit, lookups) ? itp ∘ ToUnits(map(t -> eltype(t)[], lookups)) : itp
-_hasunit(t) = isconcretetype(eltype(t)) && eltype(t) <: Quantity{<:Real} # Neither mixed nor logarithmic
-_target(t, x) = _hasunit(t) && eltype(x) <: Quantity ? ustrip.(unit(eltype(t)), x) : x
-function _target(t, x::DimensionalData.Dimension)
-    _hasunit(t) && any(v -> v isa Quantity && unit(v) != unit(eltype(t)), lookup(x)) || return x
-    return rebuild(x, _inunit(t, x))
+_withunits(itp, units) = all(u -> u isa typeof(NoUnits), units) ? itp : itp ∘ ToUnits(units)
+
+# A target dimension in the unit of its lookup, ready for an interpolant of plain numbers
+struct Converted{D <: DimensionalData.Dimension}
+    dim::D
 end
+_target(u, x::DimensionalData.Dimension) = Converted(rebuild(x, _inunit(u, x)))
+_target(u, x) = isnothing(u) ? ustrip.(x) : ustrip.(u, x)
 
 # Map `f` over the slices of `x` orthogonal to `dims`, restacking into a same-named array.
 # Each slice is the 1-D view along `dims`; `f` returns the transformed slice. Used by the
