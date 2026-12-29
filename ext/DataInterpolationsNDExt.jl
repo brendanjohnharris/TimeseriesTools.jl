@@ -6,7 +6,7 @@ import DataInterpolationsND: NDInterpolation, AbstractInterpolationDimension,
 using DimensionalData
 using TimeseriesTools
 using Unitful
-import TimeseriesTools: interpolate, upsample, resample, _withunits
+import TimeseriesTools: interpolate, upsample, resample, _axisunit, _inunit, _target, _withunits, Converted
 
 # A type or instance describing how to interpolate one axis. Methods here dispatch on
 # this so they never collide with the 1-D `DataInterpolations` (`AbstractInterpolation`)
@@ -75,23 +75,29 @@ rather than passing through it (roughly, a smoothing followed by spline evaluati
 (default 2) is forwarded per BSpline axis.
 
 Returns an `NDInterpolation`, which is callable on a tuple of target `DimensionalData`
-dimensions to produce a rewrapped array on the new grid. If a lookup of `x` has units, targets
-are first converted to them, and the `NDInterpolation` is the field `outer` of the result.
+dimensions to produce a rewrapped array on the new grid. Targets are first converted to the units
+of the lookups of `x`, and throw an error if they cannot be. If a lookup has units, the
+`NDInterpolation` is the field `outer` of the result.
 """
 function interpolate(
         x::DimensionalData.AbstractDimArray,
         dimspec::Union{NDDimSpec, Tuple}; kwargs...
     )
     specs = _nd_specs(dimspec, ndims(x))
+    units = map(_axisunit, lookup(x))
     idims = ntuple(ndims(x)) do i
-        _build_dim(specs[i], ustrip.(lookup(x, i)); kwargs...)
+        _build_dim(specs[i], ustrip.(_inunit(units[i], lookup(x, i))); kwargs...)
     end
-    return _withunits(NDInterpolation(ustrip.(parent(x)), idims), lookup(x))
+    return _withunits(NDInterpolation(ustrip.(parent(x)), idims), units)
 end
 
 # Evaluate an NDInterpolation on a Cartesian grid given by target dimensions, returning a
 # ToolsArray with those dimensions (units reattached by the caller).
-function (itp::NDInterpolation)(targets::Tuple{Vararg{DimensionalData.Dimension}})
+function (itp::NDInterpolation)(targets::Tuple{DimensionalData.Dimension, Vararg{DimensionalData.Dimension}})
+    return itp(map(d -> _target(NoUnits, d), targets))
+end
+function (itp::NDInterpolation)(converted::Tuple{Converted, Vararg{Converted}})
+    targets = map(c -> c.dim, converted)
     grids = map(d -> ustrip.(lookup(d)), targets)
     out = Array{eltype(itp.u)}(undef, length.(grids)...)
     for I in CartesianIndices(out)
@@ -108,7 +114,6 @@ Increase the sampling density of `x` by `factor` along `dims`, using a joint
 `DataInterpolationsND` fit (`dimspec` selects the per-axis interpolation method, as in
 [`interpolate`](@ref)). Unlike the 1-D `upsample`, all `dims` are interpolated jointly in a
 single pass rather than axis-by-axis. `x` must be gap-free.
-Unitful targets are converted to the corresponding lookup units.
 """
 function upsample(
         x::DimensionalData.AbstractDimArray, factor::Number,
@@ -133,7 +138,7 @@ of new lookups/dimensions (one per dimension of `x`; pass the existing lookup to
 axis unchanged), or a single `Number` giving a common sampling period along every axis (the
 grid runs from each axis' first sample up by that step, not exceeding the last). `dimspec`
 selects the per-axis interpolation method, as in [`interpolate`](@ref). `x` must be gap-free.
-Unitful targets are converted to the corresponding lookup units.
+Targets are converted to the corresponding lookup units, and throw a `DimensionError` if they cannot be.
 """
 function resample(
         x::DimensionalData.AbstractDimArray, targets, dimspec::Union{NDDimSpec, Tuple};
@@ -158,8 +163,7 @@ function _nd_targets(x, targets::Tuple)
     return ntuple(ndims(x)) do i
         t = targets[i]
         d = DimensionalData.dims(x, i)
-        t isa DimensionalData.Dimension ? rebuild(t, TimeseriesTools._inunit(lookup(d), t)) :
-            rebuild(d, TimeseriesTools._inunit(lookup(d), t))
+        rebuild(t isa DimensionalData.Dimension ? t : d, _inunit(_axisunit(lookup(d)), t))
     end
 end
 

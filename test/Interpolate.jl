@@ -497,9 +497,9 @@ end
     @test y isa RegularTimeseries
     @test parent(y) == [4, 9, 16]
     @test lookup(y, 𝑡) == (2:4)u"s"
-    @test parent(curve(𝑡(Any[500u"ms", 1u"s", 2]))) == [0.5, 1, 4]
+    @test parent(curve(𝑡(Any[500u"ms", 1u"s", 2u"s"]))) == [0.5, 1, 4]
     @test parent(curve(𝑡(view([1000.0, 2000.0, 3000.0]u"ms", 3:-1:2)))) == [9, 4]
-    z = resample(x, 𝑡(view([1.0, 2.0, 3.0], 3:-1:2)), LinearInterpolation)
+    z = resample(x, 𝑡(view([1.0, 2.0, 3.0]u"s", 3:-1:2)), LinearInterpolation)
     @test parent(z) == [9, 4]u"V"
     @test times(z) isa Vector # Not the view, which holds the whole array
     z = resample(x, 𝑡(ToolsArray([2.0, 3.0]u"s", (Dim{:event}(1:2),))), LinearInterpolation)
@@ -512,8 +512,8 @@ end
     out = zeros(2)
     curve(out, [2000.0, 4000.0]u"ms")
     @test out == [4, 16]
-    @test curve(2000.0u"ms") == curve(2.0) == 4
-    @test curve([2.0, 4.0]) == parent(curve(𝑡([2.0, 4.0]))) == [4, 16]
+    @test curve(2000.0u"ms") == curve(2.0u"s") == curve.outer(2.0) == 4
+    @test curve([2.0, 4.0]u"s") == parent(curve(𝑡([2.0, 4.0]u"s"))) == curve.outer([2.0, 4.0]) == [4, 16]
     @test_throws Exception curve(30u"dBm")
     warm = Timeseries([0.0, 1.0, 2.0], [0.0, 1.0, 2.0]u"°C")
     @test TimeseriesTools.interpolate(warm, LinearInterpolation)((273.15:275.15)u"K") ≈ [0, 1, 2]
@@ -540,9 +540,9 @@ end
     targets = (𝑡([0.001, 0.002]u"s"), Dim{:depth}([0.003]u"m"))
     grid = TimeseriesTools.interpolate(x, LinearInterpolationDimension)
     @test parent(grid(targets)) ≈ [31; 32;;]
-    @test parent(grid((𝑡([1, 2]), Dim{:depth}([3])))) == [31; 32;;]
-    @test parent(resample(x, (𝑡(view([0, 1, 2], 2:3)), [3]), LinearInterpolationDimension)) == [31; 32;;]u"V"
-    @test grid((0.001u"s", 0.003u"m")) ≈ grid(0.001u"s", 0.003u"m") ≈ grid(1.0, 3.0) == 31
+    @test parent(grid.outer((𝑡([1, 2]), Dim{:depth}([3])))) == [31; 32;;]
+    @test parent(resample(x, (𝑡(view([0, 1, 2]u"ms", 2:3)), [3]u"mm"), LinearInterpolationDimension)) == [31; 32;;]u"V"
+    @test grid((0.001u"s", 0.003u"m")) ≈ grid(0.001u"s", 0.003u"m") ≈ grid.outer((1.0, 3.0)) == 31
     @test_throws Unitful.DimensionError grid((targets[1], Dim{:depth}([3]u"s")))
     @test_throws ArgumentError grid((targets..., Var([1])))
     @test grid.outer isa NDInterpolation
@@ -555,4 +555,73 @@ end
     @test TimeseriesTools.interpolate(x, LinearInterpolationDimension)((1, 0.003u"m")) ≈ 31
     x = Timeseries([1.0 2.0; 3.0 4.0], (0:1)u"s", Dim{:loss}([0.0, 10.0]u"dB_p/m"))
     @test parent(upsample(x, 2, LinearInterpolationDimension; dims = 1)) == [1 2; 2 3; 3 4]
+end
+
+@testitem "Targets with mismatched units" begin
+    using DataInterpolations, DataInterpolationsND, Unitful
+    import Unitful: DimensionError
+    interpolate = TimeseriesTools.interpolate
+
+    # One axis
+    plain = Timeseries((0.0:10) .^ 2, 0.0:10)
+    x = Timeseries((0.0:10) .^ 2, (0.0:10)u"s")
+    grids(u) = (2.0u, [2.0, 4.0]u, (2.0:2:4)u, 𝑡([2.0, 4.0]u), 𝑡((2.0:2:4)u), lookup(𝑡((2.0:2:4)u)), 𝑡(Any[2.0u, 4.0u]))
+    for (y, right, wrong) in ((plain, (1,), (u"s", u"m")), (x, (u"s", u"ms"), (1, u"m")))
+        curve = interpolate(y, LinearInterpolation)
+        for u in wrong, target in grids(u)
+            @test_throws DimensionError curve(target)
+            @test_throws DimensionError resample(y, target, LinearInterpolation)
+        end
+        for u in right, target in grids(u)[2:end]
+            r = resample(y, target, LinearInterpolation)
+            @test parent(curve(target)) ≈ parent(r) ≈ parent(curve(only(lookup(r))))
+            @test unit(eltype(lookup(r, 1))) == unit(eltype(lookup(y, 1)))
+        end
+    end
+    curve = interpolate(x, LinearInterpolation)
+    @test_throws DimensionError curve(𝑡(Any[2.0u"s", 4.0]))
+    @test_throws DimensionError resample(x, Any[2.0u"s", 4.0], LinearInterpolation)
+    @test_throws DimensionError curve.outer(𝑡([2.0]u"s")) # The field takes plain numbers
+    @test parent(curve.outer(𝑡([2.0]))) == [4]
+
+    # Dimensionless units convert
+    turn = ToolsArray([0.0, 1, 2], (Dim{:angle}([0.0, 90, 180]u"°"),))
+    @test interpolate(turn, LinearInterpolation)(Dim{:angle}([π / 2])) ≈ [1]
+    @test resample(ustripall(turn), Dim{:angle}([90.0 * 180 / π]u"°"), LinearInterpolation) ≈ [1]
+
+    # A mixed axis is in the unit of its first point
+    mixed = 𝑡(DimensionalData.Sampled(Quantity{Float64}[0.0u"s", 1000.0u"ms", 2.0u"s"]; order = DimensionalData.ForwardOrdered()))
+    y = ToolsArray([0.0, 1, 4], (mixed,))
+    @test interpolate(y, LinearInterpolation)(1500u"ms") ≈ 2.5
+    @test parent(resample(y, [0.5, 1.5]u"s", LinearInterpolation)) ≈ [0.5, 2.5]
+    @test_throws DimensionError interpolate(y, LinearInterpolation)(1.5)
+
+    # Logarithmic axes
+    loss = ToolsArray([0.0, 1, 2], (Dim{:loss}([0.0, 1, 2]u"dBm"),))
+    @test interpolate(loss, LinearInterpolation)(0.5u"dBm") ≈ 0.5
+    @test parent(resample(loss, Dim{:loss}([0.5]u"dBm"), LinearInterpolation)) ≈ [0.5]
+
+    # `impute` and `upsample` use the times of the series
+    gaps = Timeseries([0.0, NaN, 2, NaN, 4], (0:4)u"s") * u"V"
+    @test impute(gaps, LinearInterpolation) ≈ Timeseries(0.0:4, (0:4)u"s") * u"V"
+    gappy = ToolsArray([0.0, NaN, 2], (mixed,))
+    @test parent(impute(gappy, LinearInterpolation)) ≈ [0, 1, 2]
+    @test parent(upsample(x, 2, LinearInterpolation))[1:3] ≈ [0, 0.5, 1]
+
+    # Two axes
+    a = Timeseries([i + 10j for i in 0.0:5, j in 0.0:4], (0.0:5)u"ms", Dim{:depth}((0.0:4)u"mm"))
+    for y in (a, ustripall(a), Timeseries(parent(a), (0.0:5)u"ms", Dim{:depth}(0.0:4)))
+        us = map(l -> eltype(l) <: Quantity ? unit(eltype(l)) : 1, lookup(y))
+        grid = interpolate(y, LinearInterpolationDimension)
+        targets(us) = (𝑡([1.0, 2.0] * us[1]), Dim{:depth}([3.0] * us[2]))
+        @test parent(grid(targets(us))) ≈ parent(resample(y, targets(us), LinearInterpolationDimension)) ≈ [31; 32;;]
+        @test grid((1.0 * us[1], 3.0 * us[2])) ≈ 31
+        for i in 1:2
+            bad = Base.setindex(us, us[i] == 1 ? u"s" : 1, i)
+            @test_throws DimensionError grid(targets(bad))
+            @test_throws DimensionError resample(y, targets(bad), LinearInterpolationDimension)
+            @test_throws DimensionError resample(y, map(collect ∘ lookup, targets(bad)), LinearInterpolationDimension)
+            @test_throws Exception grid((1.0 * bad[1], 3.0 * bad[2]))
+        end
+    end
 end
