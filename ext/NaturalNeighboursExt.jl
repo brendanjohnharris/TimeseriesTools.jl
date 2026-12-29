@@ -24,7 +24,8 @@ function (itp::NaturalNeighboursInterpolant)(
         x::DimensionalData.Dimension,
         y::DimensionalData.Dimension, N; kwargs...
     )
-    points = Iterators.product((collect.((x, y)) .|> N)...) |> collect |> vec
+    xy = [float.(collect(d)) for d in (x, y)]
+    points = Iterators.product((xy .|> N)...) |> collect |> vec
     X = itp(Float64.(first.(points)), Float64.(last.(points)); kwargs...)
     X = reshape(X, (length(x), length(y)))
     return ToolsArray(X, (x, y))

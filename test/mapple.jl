@@ -342,6 +342,10 @@ end
     @test peakfreqs(m) == [0.7]
     @test peaksigmas(m) == [0.1]
     @test peakamplitudes(m) == [1.5]
+    @test peakparams(m) == ([0.7], [0.1], [1.5])
+    @test TimeseriesTools.StatsAPI.params(m) === m.params
+    @test TimeseriesTools.peaks(m).log_A == [1.5]
+    @test TimeseriesTools.components(m).β == [2.0, 4.0]
     # empty peaks must not error and stay typed
     PeakT = typeof(mkpeak(; log_f = 0.0, log_σ = 0.0, log_A = 0.0))
     m0 = MAPPLE(;
@@ -470,6 +474,7 @@ end
     # FWHM in Hz: σ = f·tanh(log_σ), FWHM = 2√(2ln2)·σ.
     @test peakbandwidths(m) ≈ [2 * sqrt(2 * log(2)) * 10.0 * tanh(0.2)]
     @test all(>(0), peakbandwidths(m))
+    @test peakparams_hz(m) == (peakcentres(m), peakbandwidths(m), peakheights(m))
     # Empty peaks stay typed and empty.
     PeakT = typeof(mkpeak(; log_f = 0.0, log_σ = 0.0, log_A = 0.0))
     m0 = MAPPLE(;
@@ -507,6 +512,9 @@ end
     # Default limits: the narrow peak is found.
     init = fit_mapple(log_f, log_s; components = 1, window = 50)
     @test length(init.peaks) ≥ 1
+    # A count above the number of detections gives all of them, and no more.
+    few = @test_logs (:warn, r"Requested up to 9 peaks but only") fit_mapple(log_f, log_s; components = 1, window = 50, peaks = 9)
+    @test length(few.peaks) == length(init.peaks)
     # Demanding very wide peaks rejects every detection before counting.
     @test length(fit_mapple(log_f, log_s; components = 1, window = 50, peak_width_limits = (2.0, 3.0)).peaks) == 0
 
@@ -666,6 +674,8 @@ end
     # Fewer than two frequencies (or a zero-span grid) cannot be fit.
     @test_throws ArgumentError fit_mapple([1.0], [0.5]; components = 1)
     @test_throws ArgumentError fit(MAPPLE, [10.0], [3.0])
+    @test_throws "nonzero range" fit(MAPPLE, [10.0, 10.0], [3.0, 2.0])
+    @test_logs (:warn, r"should be positive") TimeseriesTools.frequency_check(0:2, 0:2)
     # `peak_width_limits` must be ordered (wmin ≤ wmax). A swapped tuple is caught up front rather
     # than silently rejecting every detection.
     @test_throws ArgumentError fit_mapple(
@@ -1532,4 +1542,24 @@ end
     spec = ToolsArray(f .^ -1.5, 𝑓(f))
     m = fit(MAPPLE, spec; components = 1, peaks = 0)
     @test_throws MethodError fit!(m, spec; algorithm = :nope)
+end
+
+@testitem "mapple: a peak above the fitted band skips only the boxed refinement" tags = [:mapple] begin
+    using TimeseriesTools, Optim, ForwardDiff
+    f = exp10.(range(0, 3; length = 200))
+    spec = ToolsArray(f .^ -2 .+ 0.02 .* exp.(-((log10.(f) .- 2.5) ./ 0.05) .^ 2), 𝑓(f))
+    m = fit(MAPPLE, spec; components = 1, peaks = 1)
+    @test only(peakfreqs(m)) ≈ 2.5 atol = 0.05
+    @test_logs (:debug, r"refine attempt skipped") min_level = Base.CoreLogging.Debug match_mode = :any fit!(m, spec[1:134])
+    @test only(betas(m)) ≈ -2 rtol = 1.0e-3
+    @test only(peakfreqs(m)) < 2.01 # back inside the band
+end
+
+@testitem "mapple: starting values stay strictly inside their bounds" tags = [:mapple] begin
+    using Optim, ForwardDiff
+    clamped = Base.get_extension(TimeseriesTools, :OptimExt)._strictclamp
+    for (lo, hi) in ((0.0, 1.0), (0.0, Inf), (-Inf, 1.0), (-Inf, Inf))
+        @test all(v -> lo < clamped(v, lo, hi) < hi, (-5.0, lo, hi, 5.0) .|> v -> clamp(v, -9, 9))
+        @test clamped(0.5, lo, hi) == 0.5
+    end
 end

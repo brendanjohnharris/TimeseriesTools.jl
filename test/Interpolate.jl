@@ -410,6 +410,15 @@ end
     @test_throws ArgumentError TimeseriesTools.interpolate(
         X, (LinearInterpolationDimension, BSplineInterpolationDimension)
     )
+    @test_throws "expected 2 dimension specs" TimeseriesTools.interpolate(X, (LinearInterpolationDimension,))
+    @test_throws "expected 2 target lookups" resample(X, (𝑡(tx),), LinearInterpolationDimension)
+    @test_throws "needs at least 10 samples" upsample(X, 2, BSplineInterpolationDimension; degree = 5)
+
+    # * a tuple can mix a type with a prebuilt dimension, which keeps its knots
+    knots = [0.0; 0.75; 1.0:0.5:5.0] # the second sample moves from 0.5 to 0.75
+    prebuilt = BSplineInterpolationDimension(knots, 1)
+    Yp = resample(X, ([0.5], ty), (prebuilt, BSplineInterpolationDimension); degree = 1)
+    @test vec(Yp) ≈ bilin.(1 / 3, ty) # two thirds of the way to the second sample
 
     # * Targets in another unit
     Xu = Timeseries([i + 10j for i in 0.0:5.0, j in 0.0:4.0], (0:5)u"ms", Dim{:depth}((0:4)u"mm"))

@@ -359,6 +359,12 @@ Count spikes within time bins of width `τ`.
 function _count(spike_times, τ; bins = minimum(spike_times):τ:maximum(spike_times))
     return fit(Histogram, spike_times, bins).weights
 end
+function _count(spike_times::AbstractVector{<:Quantity}, τ) # `Histogram` takes no units
+    u = unit(first(spike_times))
+    c = ustrip(u, 1 * unit(τ))
+    w = ustrip(τ) * numerator(c) / Rational(denominator(c)) # `ustrip(u, τ)` turns 9.0 ms into 0.009000000000000001 s
+    return _count(ustrip.(u, spike_times), w)
+end
 
 """
     rates(spike_times, τ)
@@ -370,17 +376,9 @@ Calculate firing rates from spike times using bins of width `τ`.
 - `τ`: Bin width for rate calculation.
 
 # Returns
-- Vector of firing rates (spikes per unit time) for each bin. Returns NaN values if no bins can be created.
+- Vector of firing rates (spikes per unit time) for each bin.
 """
-function rates(spike_times, τ)
-    bins = minimum(spike_times):τ:maximum(spike_times)
-    if isempty(bins)
-        return bins .* NaN
-    else
-        counts = _count(spike_times, τ; bins)
-        return counts ./ τ
-    end
-end
+rates(spike_times, τ) = _count(spike_times, τ) ./ τ
 
 """
     fano_factor(spike_times, τ)
@@ -445,4 +443,8 @@ function defaultfanobins(ts)
     minwidth = max((mean ∘ diff)(ts), maxwidth / 10000)
     # spacing = minwidth
     return logrange(minwidth, maxwidth, length = 100)
+end
+function defaultfanobins(ts::AbstractVector{<:Quantity}) # `logrange` takes no units
+    u = unit(first(ts))
+    return defaultfanobins(ustrip.(u, ts)) * u
 end

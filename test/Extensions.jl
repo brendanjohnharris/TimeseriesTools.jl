@@ -52,6 +52,15 @@
     x = Timeseries(cumsum(randn(10000, 100), dims = 1), 0.1:0.1:1000, 1:100)
     m = msdist(x, 1:1000)
     @test size(m, 2) == 100
+    @test_throws ArgumentError msdist([1.0, 2.0, 4.0], [2, 1])
+
+    y = Timeseries(rand(3), [1, 2, 4]) # irregular, so a lag is not a time
+    for f in (fftacf, dotacf)
+        @test_throws MethodError f(y)
+    end
+    for f! in (fftacf!, dotacf!)
+        @test_throws MethodError f!(zeros(3), y, 0:2)
+    end
 end
 
 @testitem "DSPExt" begin
@@ -103,6 +112,9 @@ end
     @test parent(y)[100:900] ≈ cos.(2π .* ts[100:900]) rtol = 1.0e-2
     @test isoamplitude(Timeseries(parent(x) .* [1 -2], times(x), Var(1:2))) ≈ parent(y) .* [1 -1]
     @test all(iszero, isoamplitude(Timeseries(zeros(100), 1:100)))
+    envelope = 2 .+ cos.(2π .* (0:0.01:9.99))
+    z = Timeseries(envelope .* cos.(2π * 10 .* (0:0.01:9.99)), (0:0.01:9.99) * u"s") * u"V"
+    @test parent(analyticamplitude(z)) ≈ envelope * u"V"
 end
 
 @testitem "DSPExt: filters convert units" begin
@@ -117,6 +129,7 @@ end
         @test parent(f(reverse(X), pass * u"Hz")) ≈ parent(f(reverse(x), pass))
         @test parent(f(X, pass * u"Hz")) ≈ parent(f(X, pass / 1000 * u"kHz")) ≈ parent(f(x, pass))
     end
+    @test bandpass(parent(x), 1000, (3, 8.0)) == bandpass(parent(x), 1000, 3 .. 8) == bandpass(parent(x), 1000, [3, 8])
 end
 
 @testitem "BootstrapExt" begin
@@ -134,6 +147,9 @@ end
     v = bootstrapmean([1 2; 3 4; 5 6]u"V").average
     @test all(isnan, v) && unit(eltype(v)) == u"V"
     @test bootstrapmean(reshape(1:20, 10, 2); dims = (1, 2)).average ≈ 10.5
+    m = bootstrapmedian([1:9; 1000]) # the outlier moves the mean to 104.5
+    @test m.average == 5.5
+    @test 1 ≤ m.confint.lower < 5.5 < m.confint.upper ≤ 9
 end
 
 @testitem "ContinuousWaveletsExt" begin
@@ -181,22 +197,41 @@ end
     end
 end
 
-# GeneralizedPhaseExt check. Kept commented because GeneralizedPhase is not in the test
-# environment (test/Project.toml); add it as a test dependency to enable this item.
-# @testitem "GeneralizedPhaseExt" begin
-#     using GeneralizedPhase, Unitful
-#     x = bandpass(colorednoise(0.01:0.01:10), (10, 15))
-#     X = [bandpass(colorednoise(0.1:0.1:100), (0.1, 0.5)) for _ in 1:10]
-#     X = ToolsArray(X, Var(1:10)) |> stack
-#     _ϕ = @test_nowarn _generalized_phase(x)
-#     ϕ = @test_nowarn _generalized_phase(X)
+@testitem "GeneralizedPhaseExt" begin
+    using GeneralizedPhase, Unitful
+    t = 0.001:0.001:2
+    wrapped(ϕ) = maximum(abs, rem2pi.(ϕ, RoundNearest))
+    x = Timeseries(cos.(2π * 20 .* t), t)
+    @test wrapped(parent(_generalized_phase(x)) .- 2π * 20 .* t) < 1.0e-10
+    y = generalized_phase(x .+ 5 .* cos.(2π * 0.5 .* t)) # the slow wave is filtered out
+    @test wrapped((parent(y) .- 2π * 20 .* t)[500:1500]) < 0.05
+    @test dims(y) == dims(x)
 
-#     x = set(x, 𝑡 => lookup(x, 𝑡).data * u"s")
-#     X = set(X, 𝑡 => lookup(X, 𝑡).data * u"s")
+    # `lp` and the sampling rate are in Hz, whatever the unit of the times. `z` drops below 5 Hz at times
+    z = [cos(2π * 20t) + 2cos(2π * 6t + ϕ) for t in t, ϕ in (0, 1)]
+    X = Timeseries(z * u"mV", 1000t * u"ms", Var([:a, :b]))
+    for f in (_generalized_phase, generalized_phase), lp in (0, 5)
+        @test dims(f(X, lp)) == dims(X)
+        @test wrapped(parent(f(X, lp)) .- mapslices(z -> f(z, 1000, lp), z; dims = 1)) < 1.0e-6
+    end
+end
 
-#     ϕ = @test_nowarn _generalized_phase(x)
-#     ϕ = @test_nowarn _generalized_phase(X)
-# end
+@testitem "NaturalNeighboursExt" begin
+    using NaturalNeighbours, Unitful
+    plane(t, v) = 2t + 3v + 1 # reproduced exactly inside the grid
+    t, v = 0:0.5:4, [1.0, 2, 4, 7, 11]
+    X = Timeseries([plane(t, v) for t in t, v in v], t, Var(v))
+    itp, N = TimeseriesTools.interpolate(X)
+    targets = 𝑡(0.25:0.25:3.75), Var([1.5, 3, 9])
+    y = itp(targets..., N)
+    @test y ≈ [plane(t, v) for t in targets[1], v in targets[2]]
+    @test y isa ToolsArray && dims(y) == dims(ToolsArray(y, targets))
+    @test itp(dims(X)..., N) ≈ X
+    for (grid, whole) in ((t, 0:4), (t * u"s", (0:1000:4000)u"ms")) # targets can be integers, and have another unit
+        f, M = TimeseriesTools.interpolate(Timeseries(parent(X), grid, Var(v)))
+        @test f(𝑡(whole), Var([1, 3, 9]), M) ≈ [plane(t, v) for t in 0:4, v in [1, 3, 9]]
+    end
+end
 
 @testitem "ComplexityMeasuresExt" begin
     using Distributions, LinearAlgebra, ComplexityMeasures
@@ -333,4 +368,35 @@ end
     Q = (P[1], P[2], P[2], P[3])
     z = @test_logs (:warn, r"No matching phases") (:warn, r"No matching phases") phasestitch(Q, Q; trim = 0)
     @test z == y
+end
+
+@testitem "DSPExt: phasestitch in a band" begin
+    using DSP, Unitful
+    t = 0.001:0.001:2
+    segment(ϕ) = Timeseries(cos.(2π * 10 .* t .+ ϕ) .+ 3cos.(π .* t), t)
+    a, b, c = segment(0), segment(2), segment(4)
+    phases = [analyticphase(bandpass(s, (8, 12))) for s in (a, b, c)]
+    x = phasestitch(a, b, (8, 12))
+    n = 1800 # samples left of `a`; the rest of `x` is the end of `b`
+    @test x[1:n] == a[1:n] && parent(x)[(n + 1):end] == parent(b)[(end - length(x) + n + 1):end]
+    i = length(b) - length(x) + n + 1
+    @test 0 < phases[2][i] - phases[1][n] < 0.05 # the 10 Hz wave continues
+    @test x == phasestitch(a, b, [8, 12]) == phasestitch(a, b, 8 .. 12)
+    @test a[1:n] == @test_logs (:warn, r"No matching phases") phasestitch(a, b, (8, 12); tol = 0)
+
+    y = phasestitch([a, b, c], phases)
+    @test phasestitch([a, b, c], (8, 12)) == phasestitch((a, b, c), [8, 12]) == y
+    inseconds(s) = set(s, 𝑡 => t * u"s")
+    @test parent(phasestitch(inseconds.([a, b, c]), (8, 12) .* u"Hz")) == parent(y)
+end
+
+@testitem "CUDAExt" begin
+    using CUDA
+    if CUDA.functional()
+        x = Timeseries(randn(Float32, 5, 2), 1:5, Var([:a, :b]))
+        y = CuArray(x)
+        @test parent(y) isa CuArray && dims(y) == dims(x)
+        @test Array(parent(y)) == parent(x)
+        @test occursin("CuArray", sprint(show, MIME("text/plain"), y))
+    end
 end
