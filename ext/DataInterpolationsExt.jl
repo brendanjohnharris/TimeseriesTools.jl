@@ -5,7 +5,7 @@ using DimensionalData
 import DimensionalData: AbstractDimArray, Dimension
 using TimeseriesTools
 using Unitful
-import TimeseriesTools: interpolate, resample, impute, _withunits
+import TimeseriesTools: interpolate, resample, impute, _axisunit, _inunit, _target, _withunits, Converted
 
 function interpolate(
         x::DimensionalData.AbstractDimVector,
@@ -14,18 +14,15 @@ function interpolate(
     )
     DimensionalData.isforward(x) ||
         throw(ArgumentError("`interpolate` only supports forward-ordered data"))
-    itp = interp(
-        parent(x) .|> ustrip, x |> lookup |> only .|> ustrip, args...; extrapolation,
-        kwargs...
-    )
-    return _withunits(itp, lookup(x))
+    t = only(lookup(x))
+    u = _axisunit(t)
+    itp = interp(parent(x) .|> ustrip, _inunit(u, t) .|> ustrip, args...; extrapolation, kwargs...)
+    return _withunits(itp, (u,))
 end
-function (itp::AbstractInterpolation)(x::DimensionalData.Dimension; kwargs...)
-    return DimensionalData.dimconstructor((x,))(
-        (x |> lookup .|> ustrip |> itp),
-        (x,);
-        kwargs...
-    )
+(itp::AbstractInterpolation)(x::DimensionalData.Dimension; kwargs...) = itp(_target(NoUnits, x); kwargs...)
+function (itp::AbstractInterpolation)(x::Converted; kwargs...)
+    d = x.dim
+    return DimensionalData.dimconstructor((d,))((d |> lookup .|> ustrip |> itp), (d,); kwargs...)
 end
 
 _matches_missing(v, spec::Type) = v isa spec
@@ -43,7 +40,7 @@ function _impute_vec(
     u = isempty(kept) ? NoUnits : unit(first(kept))
     stripped = map(v -> ismissing(v) ? missing : ustrip(v), masked)
     itp = interpolate(rebuild(x; data = stripped), interp, args...; kwargs...)
-    return rebuild(x; data = itp.(ustrip.(lookup(x, 1))) * u)
+    return rebuild(x; data = itp.(collect(lookup(x, 1))) * u)
 end
 
 """
@@ -82,7 +79,8 @@ Fit an interpolant to `x` along `dims` and evaluate it at `t_new`.
 - a `Number` (sampling period); the new grid runs from the first sample with step
   `t_new`, up to but not exceeding the last sample.
 
-Points or a period with another unit are converted to the unit of the lookup of `x`.
+Points or a period with another unit are converted to the unit of the lookup of `x`, and throw a
+`DimensionError` if they cannot be, as for plain numbers if the lookup is in seconds.
 
 `interp` is a `DataInterpolations.AbstractInterpolation` type, or a function that takes the
 values, the times and keywords, such as `PCHIPInterpolation`. `args...` (e.g. the degree and
@@ -95,12 +93,13 @@ function resample(
         x::DimensionalData.AbstractDimArray, t_new, args...; dims = 1, kwargs...
     )
     d_old = DimensionalData.dims(x, dims)
+    u_old = _axisunit(lookup(d_old))
     target = if t_new isa DimensionalData.Dimension
-        rebuild(t_new, TimeseriesTools._inunit(lookup(d_old), t_new))
+        rebuild(t_new, _inunit(u_old, t_new))
     elseif t_new isa Number
         rebuild(d_old, TimeseriesTools._regular_grid(lookup(d_old), t_new))
     else
-        rebuild(d_old, TimeseriesTools._inunit(lookup(d_old), t_new))
+        rebuild(d_old, _inunit(u_old, t_new))
     end
 
     u = unit(eltype(x))

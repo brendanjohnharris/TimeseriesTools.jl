@@ -3,24 +3,24 @@
 All notable changes to TimeseriesTools.jl.
 
 
-## v0.10.2 (2026-12-29)
+## v0.10.1 (2026-12-29)
+
+Breaking:
+
+- `interpolate` and `resample` throw an error if the units of a target do not match the axis of the series: plain numbers on an axis in seconds, seconds on a plain axis, or meters on an axis in seconds. Previously, some of these targets counted in the units of the axis. Units that convert still do, such as ms and s. For plain numbers, use the interpolant itself, `curve.outer`, or add the units: `resample(x, target * u"s")`.
+- On an axis in degrees, plain numbers count as radians, as elsewhere in Unitful. Previously, they counted as degrees.
+- `curve.outer` throws an error for a dimension with units. Previously, it ignored them.
 
 Fixed:
 
-- The default spectrum of a spike train was the periodogram of the whole train since v0.10.0. It missed rhythms between the requested frequencies, and its noise did not decrease with the length of the train. It now averages the periodograms of segments as long as the inverse of the frequency spacing. Trains no longer than that give the same values as before. Recompute spectra made with v0.10.0 or v0.10.1 without a `method`.
+- An axis whose element type is abstract, with points in different units, is converted to the unit of its first point. Previously, the units were dropped without a conversion.
+- The default spectrum of a spike train was the periodogram of the whole train since v0.10.0. It missed rhythms between the requested frequencies, and its noise did not decrease with the length of the train. It now averages the periodograms of segments as long as the inverse of the frequency spacing. Trains no longer than that give the same values as before. Recompute spectra made with v0.10.0 without a `method`.
 - The spectrum of a spike train with a function as its `method` could need far more lags than in v0.9.0 (since v0.10.0): 800,000 rather than 800 for a kernel of width 5 and plain times in ms. The new keyword `σ` takes the width of the kernel. It also sets the width of the default Gaussian.
 - `resample` onto a dimension dropped its intervals, bounds, metadata, and categories, and `resample(x, lookup(x, 1))` gave an irregular series if the lookup has units (since v0.10.0).
 - `closeneighbours` and `stoic` left out more pairs of spikes exactly `Δt` apart than v0.9.0, owing to rounding (since v0.10.0).
 - The bootstrap functions dropped infinite values (since v0.10.0). They now keep them: the median of `[1, 2, 3, 4, 5, 6, Inf, Inf, Inf]` is 5 with an upper limit of `Inf`. If the average is infinite, or becomes infinite without one of the samples, the limits are `NaN` (an error in v0.9.0). `NaN` and `missing` are still dropped.
 - The bootstrap averages of an array dropped its metadata, and threw an error for the element type `Any` (since v0.10.0).
 - `findpeaks` accepted a window of zero or less (since v0.10.0). It throws a `DomainError` again.
-- The interpolant of a series with units took no keywords (`name`, `metadata`) and could not write into an array, `curve(out, times)` (since v0.10.1).
-
-
-## v0.10.1 (2026-12-28)
-
-Fixed:
-
 - An interpolant ignored the units of a target dimension: for `x` in seconds, `curve = interpolate(x)` gave the values at 2 s and 4 s for `curve(𝑡([2.0, 4.0]u"ms"))`. It now converts the targets, also single times with units, and incompatible units throw a `DimensionError`. For a series with units in its lookups, `interpolate` therefore returns `itp ∘ conversion`: pass `curve.outer` to `plot` and to functions of `DataInterpolations`, such as `derivative`.
 - `resample` onto a dimension made from a view, such as `𝑡(view(times, 2:3))`, used the whole array behind the view.
 - `phasestitch(a, b)` returned a tuple of `a` and its phase if no phase in `b` matches. It now returns `a` without the trimmed end, as for a vector of series.
