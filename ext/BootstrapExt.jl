@@ -15,8 +15,8 @@ function bootstrapaverage(
         return (; average = nan, confint = (; lower = nan, upper = nan))
     end
     x = collect(skipmissing(x))
-    if any(isinf, x) && !all(i -> isfinite(average(x[1:end .!= i])), eachindex(x)) # The interval needs these averages
-        μ = float(average(x))
+    μ = float(average(x))
+    if !isfinite(μ) || any(isinf, x) && !all(i -> isfinite(average(x[1:end .!= i])), eachindex(x)) # The interval needs these averages
         nan = NaN * oneunit(μ)
         return (; average = μ, confint = (; lower = nan, upper = nan))
     end

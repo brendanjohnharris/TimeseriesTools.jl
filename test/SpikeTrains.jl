@@ -284,6 +284,10 @@ end
         @test (2sum(E) - E[1]) * step(fs) ≈ length(x)
     end
 
+    # A spike at the edge of a segment stays there despite rounding: (4.001 - 2.001) / 2 > 1
+    k = [2001, 2501, 4001, 4701]
+    @test parent(energyspectrum(spiketrain(k ./ 1000), fs)) ≈ ustrip.(u"s", parent(energyspectrum(spiketrain(k * u"ms"), fs * u"Hz")))
+
     # Segments of 2 s, closed on the right
     a = [0.0, 0.5, 2.0, 2.25, 3.5, 7.0]
     P = sum(b -> abs2.([sum(cispi.(-2f .* b)) for f in fs]), (a[1:3], a[4:5], a[6:6])) .* G

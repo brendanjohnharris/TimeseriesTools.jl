@@ -115,7 +115,7 @@ end
 _inunit(t, x::DimensionalData.Dimension) = _inunit(t, _points(lookup(x)))
 function _inunit(t, x::DimensionalData.Lookup)
     y = _inunit(t, parent(x))
-    eltype(y) === eltype(x) && return x # Nothing to convert
+    isconcretetype(eltype(x)) && eltype(y) === eltype(x) && return x # Nothing to convert
     x isa Lookups.AbstractSampled || return rebuild(x; data = y)
     return rebuild(x; data = y, span = _inunit(t, x, y, Lookups.span(x)))
 end

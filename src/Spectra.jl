@@ -252,8 +252,7 @@ end
 function _segments(t, L)
     t = sort(_spiketime.(t))
     t = float.(t .- first(t))
-    k = ceil.(Int, uconvert.(NoUnits, t ./ L)) # A spike on an edge belongs to the segment before
-    k[k .== 0] .= 1
+    k = max.(1, ceil.(Int, uconvert.(NoUnits, t ./ L) .- 1.0e-6)) # A spike on an edge belongs to the segment before, despite rounding
     return [view(t, searchsorted(k, i)) for i in unique(k)]
 end
 
