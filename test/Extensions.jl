@@ -140,9 +140,34 @@ end
     @test all(ci.lower .< μ .< ci.upper)
     @test isnan(bootstrapmean([1, 2, NaN]).average) # too few values
     @test isnan(bootstrapmean([1, 2, NaN]).confint.lower)
-    for v in (Int[], [1, 2, missing, 3, 4], [1.0, 2, 3, 4, Inf])
+    for v in (Int[], [1, 2, missing, 3, 4], [1.0, 2, 3, NaN, Inf])
         @test isnan(bootstrapmean(v).average)
     end
+
+    # Infinite values are kept
+    limits(r) = [r.confint.lower, r.confint.upper]
+    for x in ([1:6; Inf; Inf; Inf], [1:6; Inf; Inf; Inf; NaN], [1:6; Inf; Inf; Inf; missing])
+        m = bootstrapmedian(x)
+        @test m.average == 5
+        @test 1 ≤ m.confint.lower < 5 && m.confint.upper == Inf
+        m = bootstrapmean(x)
+        @test m.average == Inf && all(isnan, limits(m))
+    end
+    m = bootstrapmedian([1:4; fill(Inf, 5)]u"V")
+    @test m.average == Inf * u"V" && all(isnan, limits(m)) && unit(m.confint.lower) == u"V"
+    m = bootstrapmedian([1:5; fill(Inf, 4)]) # Infinite without one of the first five
+    @test m.average == 5 && all(isnan, limits(m))
+    @test isnan(bootstrapmean([-Inf; 1:6; Inf]).average)
+    m = bootstrapaverage(x -> mean(log, x), 0:6)
+    @test m.average == -Inf && all(isnan, limits(m))
+    @test bootstrapmean([[1.0:6; Inf] 1.0:7]).average ≈ [Inf, 4]
+
+    # Arrays keep their metadata, and need no concrete element type
+    B = rebuild(Timeseries(rand(30, 2), 1:30, Var(1:2)); metadata = Dict(:id => 1))
+    m = bootstrapmean(B)
+    @test all(a -> metadata(a) == Dict(:id => 1) && dims(a) == dims(B, (Var,)), (m.average, m.confint...))
+    @test m.confint.lower !== m.confint.upper && all(m.confint.lower .< m.average .< m.confint.upper)
+    @test only(bootstrapmean(reshape(Any[1.0:6;], 6, 1)).average) ≈ 3.5
     @test all(isnan, bootstrapmean(zeros(Int, 0, 2)).average)
     v = bootstrapmean([1 2; 3 4; 5 6]u"V").average
     @test all(isnan, v) && unit(eltype(v)) == u"V"

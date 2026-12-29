@@ -60,6 +60,7 @@ end
 @testitem "Resampling" begin
     using DataInterpolations
     using Unitful
+    using DimensionalData.Dimensions.Lookups: Intervals, Start, Center, Regular, Irregular, Explicit, NoMetadata
 
     # * Univariate, regular -> regular via Number dt
     ts = 0.0:0.1:10.0
@@ -111,7 +112,8 @@ end
 
     # * B-splines take a degree and knots, Hermite splines their derivatives in a function
     hermite(u, t; kwargs...) = CubicHermiteSpline(cos.(t), u, t; kwargs...)
-    for args in ((BSplineInterpolation, 3, :Average), (PCHIPInterpolation,), (hermite,))
+    knots = pkgversion(DataInterpolations) < v"10" ? (:ArcLen, :Average) : (:Average,)
+    for args in ((BSplineInterpolation, 3, knots...), (PCHIPInterpolation,), (hermite,))
         @test resample(x, 0.25, args...) ≈ sin.(0:0.25:10) atol = 1.0e-2
     end
 
@@ -169,6 +171,41 @@ end
         @test ym isa RegularTimeseries
         @test ym[1:17] ≈ yd_u
     end
+
+    # * Targets keep their lookups
+    @test resample(xu, lookup(xu, 1)) isa RegularTimeseries
+    @test samplingrate(resample(xu, lookup(yd_u, 1))) == 2u"s^-1"
+    for u in (1, u"s"), md in (Dict(:id => 1), NoMetadata())
+        z = u == 1 ? ustripall(xu) : xu
+        starts = DimensionalData.Sampled((1:0.5:2) * u; sampling = Intervals(Start()), metadata = md)
+        d = dims(ToolsArray(zeros(3), (𝑡(starts),)), 1)
+        for target in (d, lookup(d))
+            y = resample(z, target)
+            @test dims(y, 1) == d && metadata(dims(y, 1)) == md
+            @test y[𝑡(Contains(1.7u))] ≈ sin(1.5) atol = 1.0e-3
+        end
+    end
+    labels = Dim{:depth}(DimensionalData.Categorical([0.5, 1.5]; order = DimensionalData.ForwardOrdered()))
+    y = resample(ToolsArray([1.0 2 3; 2 3 4], (𝑡(1:2), Dim{:depth}(0:2))), labels, LinearInterpolation; dims = 2)
+    @test lookup(y, 2) isa DimensionalData.Categorical && y == [1.5 2.5; 2.5 3.5]
+
+    # * also if the unit changes
+    @test parent(resample(xu, 𝑡(Number[500u"ms", 1u"s", 1.5u"s"]))) ≈ sin.([0.5, 1, 1.5]) atol = 1.0e-3
+    @test parent(resample(xu, 𝑡(Any[500u"ms", 1u"s", 1.5u"s"]))) ≈ sin.([0.5, 1, 1.5]) atol = 1.0e-3
+    ms(x; kwargs...) = 𝑡(DimensionalData.Sampled(x * u"ms"; order = DimensionalData.ForwardOrdered(), kwargs...))
+    starts, centers = Intervals(Start()), Intervals(Center())
+    for d in (
+            ms(1000:500:2000; sampling = starts, metadata = Dict(:id => 1)),
+            ms([1000, 1500, 2000]; sampling = starts, span = Regular(500u"ms"), metadata = Dict(:id => 1)),
+        )
+        y = resample(xu, d)
+        @test bounds(y, 1) == (1u"s", 2.5u"s") && metadata(lookup(y, 1)) == Dict(:id => 1)
+        @test y[𝑡(Contains(1700u"ms"))] ≈ sin(1.5) atol = 1.0e-3
+    end
+    y = resample(xu, ms([1000, 1500, 2000]; sampling = centers, span = Irregular(900u"ms", 2100u"ms")))
+    @test all(bounds(y, 1) .≈ (0.9u"s", 2.1u"s"))
+    y = resample(xu, ms([1000, 1500]; sampling = centers, span = Explicit([900 1400; 1400 1700]u"ms")))
+    @test all(bounds(y, 1) .≈ (0.9u"s", 1.7u"s"))
 end
 
 @testitem "Imputation" begin
@@ -470,6 +507,11 @@ end
     labeled = rebuild(dims(x, 𝑡), rebuild(lookup(x, 𝑡); metadata = Dict(:id => 1)))
     @test metadata(dims(curve(labeled), 𝑡)) == Dict(:id => 1)
     @test_throws Unitful.DimensionError curve(𝑡([2.0, 4.0]u"V"))
+    named = curve(𝑡([2.0, 4.0]u"s"); name = :v, metadata = Dict(:id => 1))
+    @test DimensionalData.name(named) == :v && metadata(named) == Dict(:id => 1)
+    out = zeros(2)
+    curve(out, [2000.0, 4000.0]u"ms")
+    @test out == [4, 16]
     @test curve(2000.0u"ms") == curve(2.0) == 4
     @test curve([2.0, 4.0]) == parent(curve(𝑡([2.0, 4.0]))) == [4, 16]
     @test_throws Exception curve(30u"dBm")
@@ -504,6 +546,8 @@ end
     @test_throws Unitful.DimensionError grid((targets[1], Dim{:depth}([3]u"s")))
     @test_throws ArgumentError grid((targets..., Var([1])))
     @test grid.outer isa NDInterpolation
+    y = resample(x, (lookup(x, 1), [1.5, 2.5]u"mm"), LinearInterpolationDimension) # An unchanged time axis
+    @test samplingrate(y) == 1u"ms^-1"
 
     x = Timeseries(u, (0:5)u"ms", Var(0:4)) # units on one axis only
     @test parent(TimeseriesTools.interpolate(x, LinearInterpolationDimension)((targets[1], Var([3])))) ≈ [31; 32;;]

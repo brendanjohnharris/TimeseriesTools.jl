@@ -29,6 +29,7 @@ function findpeaks(
         maxprom = nothing,
         strict = true, N = nothing
     )
+    w > 0 || throw(DomainError(w, "the window must be positive"))
     if !strict
         keep = findall(v -> !(ismissing(v) || isnan(v)), parent(x))
         length(keep) == length(x) || (x = x[keep])
