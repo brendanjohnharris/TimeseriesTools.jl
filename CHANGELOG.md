@@ -3,6 +3,19 @@
 All notable changes to TimeseriesTools.jl.
 
 
+## v0.11.0 (2026-12-29)
+
+Breaking:
+
+- `interpolate` and `resample` throw an error if the units of a target do not match the axis of the series: plain numbers on an axis in seconds, seconds on a plain axis, or meters on an axis in seconds. Previously, some of these targets counted in the units of the axis. Units that convert still do, such as ms and s. For plain numbers, use the interpolant itself, `curve.outer`, or add the units: `resample(x, target * u"s")`.
+- On an axis in degrees, plain numbers count as radians, as elsewhere in Unitful. Previously, they counted as degrees.
+- `curve.outer` throws an error for a dimension with units. Previously, it ignored them.
+
+Fixed:
+
+- An axis whose element type is abstract, with points in different units, is converted to the unit of its first point. Previously, the units were dropped without a conversion.
+
+
 ## v0.10.2 (2026-12-29)
 
 Fixed:
